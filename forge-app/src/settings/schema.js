@@ -9,7 +9,14 @@
 //     timings, token *metadata* and updatedAt. It is queryable.
 //   - token values live in the KVS secret store, keyed per token, and are never
 //     listed by a query. A leak of the record is not a leak of the secrets.
-import { CONSTANTS, DEFAULT_FIELDS, DEFAULT_PROJECT, WORKER_DEFAULTS } from '../config.js';
+import {
+  CONSTANTS,
+  DEFAULT_FIELDS,
+  DEFAULT_PROJECT,
+  WORKER_DEFAULTS,
+  normalizeStatusFlow,
+  statusFlowFromEnv,
+} from '../config.js';
 
 export const CONFIG_PREFIX = 'fleet:config:project:';
 export const TOKEN_PREFIX = 'fleet:token:';
@@ -42,6 +49,7 @@ export function defaultRecord({ projectId, projectKey, env = {} } = {}) {
       pr: env.FLEET_FIELD_PR || DEFAULT_FIELDS.pr,
       retry: env.FLEET_FIELD_RETRY || DEFAULT_FIELDS.retry,
     },
+    statusFlow: statusFlowFromEnv(env),
     timings: {
       leaseStaleMs: intOr(env.FLEET_LEASE_STALE_MS, CONSTANTS.LEASE_STALE_MS),
     },
@@ -72,6 +80,7 @@ export function normalizeRecord(raw, { projectId, projectKey } = {}) {
       pr: text(fields.pr, base.fields.pr),
       retry: text(fields.retry, base.fields.retry),
     },
+    statusFlow: normalizeStatusFlow(raw.statusFlow || raw.flow || base.statusFlow),
     timings: {
       leaseStaleMs: intOr(raw.timings?.leaseStaleMs, base.timings.leaseStaleMs),
     },
@@ -101,6 +110,7 @@ export function recordFromInput(input, { projectId, projectKey }) {
     fields: Object.fromEntries(
       FIELD_KEYS.map((key) => [key, text(fields[key], base.fields[key])]),
     ),
+    statusFlow: normalizeStatusFlow(input?.statusFlow || input?.flow || base.statusFlow),
     timings: {
       leaseStaleMs: intOr(input?.timings?.leaseStaleMs, base.timings.leaseStaleMs),
     },
@@ -116,10 +126,15 @@ export function recordFromInput(input, { projectId, projectKey }) {
 // The shape fleet's own code consumes. This is what fleet-worker's config
 // looks like, so a panel, the reaper and an MCP server can take it unchanged.
 export function toEffectiveConfig(record, { defaultWorker = 'mcp-client' } = {}) {
+  const statusFlow = normalizeStatusFlow(record.statusFlow || record.flow);
   return {
+    statusFlow,
     jira: {
       project: record.projectKey,
       fields: { ...record.fields },
+      statusFlow,
+      statuses: statusFlow.statuses,
+      transitions: statusFlow.transitions,
     },
     timings: { leaseStaleMs: record.timings.leaseStaleMs },
     retryBudget: record.worker.retryBudget,

@@ -31,9 +31,18 @@ export const FLOW = {
 };
 
 export class MockJira {
-  constructor({ project = 'FLT', fields = DEFAULT_FIELDS, requireAuth = true, fieldList = null, rejectAuth = false, rejectTransitionFields = false } = {}) {
+  constructor({
+    project = 'FLT',
+    fields = DEFAULT_FIELDS,
+    requireAuth = true,
+    fieldList = null,
+    rejectAuth = false,
+    rejectTransitionFields = false,
+    flow = FLOW,
+  } = {}) {
     this.project = project;
     this.fields = fields;
+    this.flow = flow;
     this.requireAuth = requireAuth;
     // When true, a transition that carries fields is refused with a 400, as Jira
     // does when those fields are not on the transition's screen.
@@ -186,14 +195,14 @@ export class MockJira {
       if (!issue) return send(404, { errorMessages: [`issue ${key} not found`] });
 
       if (sub === 'transitions' && req.method === 'GET') {
-        const available = FLOW[issue.fields.status.name] || [];
+        const available = this.flow[issue.fields.status.name] || [];
         return send(200, { transitions: available.map((t) => ({ id: t.id, name: t.name, to: { name: t.to } })) });
       }
 
       if (sub === 'transitions' && req.method === 'POST') {
         const wanted = body?.transition?.id;
         const fromStatus = issue.fields.status.name;
-        const available = FLOW[fromStatus] || [];
+        const available = this.flow[fromStatus] || [];
         const match = available.find((t) => t.id === wanted);
         if (!match) {
           this.transitionLog.push({ key, from: fromStatus, id: wanted, ok: false });

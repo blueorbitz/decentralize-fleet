@@ -4,18 +4,30 @@
 // exposes exactly two writes — dispatch (label + move to Ready for Build) and
 // abort & requeue (the same Requeue transition the reaper uses). It never
 // claims, runs, or merges: those belong to a worker and a human respectively.
-import { STATUS, CONSTANTS } from './config.js';
+import { CONSTANTS, statusFlowFor } from './config.js';
 import { isLeaseStale } from './jira.js';
 
-export function buildPanelModel({ ticket, comments = [], now = Date.now(), staleMs = CONSTANTS.LEASE_STALE_MS }) {
-  const stale = ticket.status === STATUS.IN_BUILD && isLeaseStale(ticket.lease, { now, staleMs });
-  const canDispatch = ticket.status === STATUS.TRIAGED || (ticket.status === STATUS.READY && !ticket.worker);
-  const canRequeue = ticket.status === STATUS.IN_BUILD;
+export function buildPanelModel({
+  ticket,
+  comments = [],
+  now = Date.now(),
+  staleMs = CONSTANTS.LEASE_STALE_MS,
+  statusFlow,
+  statuses,
+}) {
+  const flow = statusFlowFor({ statusFlow: statusFlow || (statuses ? { statuses } : undefined) });
+  const role = statusRole(ticket.status, flow.statuses);
+  const stale = ticket.status === flow.statuses.inBuild && isLeaseStale(ticket.lease, { now, staleMs });
+  const canDispatch = ticket.status === flow.statuses.triaged || (ticket.status === flow.statuses.ready && !ticket.worker);
+  const canRequeue = ticket.status === flow.statuses.inBuild;
 
   return {
     key: ticket.key,
     summary: ticket.summary,
     status: ticket.status,
+    statusRole: role,
+    statuses: flow.statuses,
+    isDone: ticket.status === flow.statuses.done,
     labels: ticket.labels || [],
     worker: ticket.worker || null,
     lease: ticket.lease || null,
@@ -27,11 +39,18 @@ export function buildPanelModel({ ticket, comments = [], now = Date.now(), stale
     actions: {
       canDispatch,
       canRequeue,
-      dispatchLabel: ticket.status === STATUS.TRIAGED ? 'Dispatch to fleet' : 'Mark fleet-ready',
+      dispatchLabel: ticket.status === flow.statuses.triaged ? 'Dispatch to fleet' : 'Mark fleet-ready',
       requeueLabel: canRequeue && stale ? 'Requeue stale claim' : 'Abort & requeue',
     },
     log: runLogTail(comments, { worker: ticket.worker }),
   };
+}
+
+function statusRole(status, statuses) {
+  for (const [role, name] of Object.entries(statuses)) {
+    if (status === name) return role;
+  }
+  return null;
 }
 
 // A lease is either missing, fresh (with a countdown), or stale. The countdown

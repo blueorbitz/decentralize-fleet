@@ -8,7 +8,7 @@
 // The transport is injected so the exact same client runs on Forge (asApp
 // requestJira) and against a local mock in tests and scripts.
 import { fieldText, textToAdf, extractAcceptanceCriteria } from './adf.js';
-import { STATUS, TRANSITION, READY_LABEL } from './config.js';
+import { READY_LABEL, jqlText, statusFlowFor } from './config.js';
 
 export class JiraError extends Error {
   constructor(message, { status, body } = {}) {
@@ -20,11 +20,21 @@ export class JiraError extends Error {
 }
 
 export class JiraClient {
-  constructor({ transport, project, fields }) {
+  constructor({ transport, project, fields, statusFlow, statuses, transitions }) {
     if (!transport) throw new Error('transport is required');
     this.transport = transport;
     this.project = project;
     this.fields = fields;
+    this.useStatusFlow(statusFlowFor({ statusFlow, jira: { statuses, transitions } }));
+  }
+
+  // Bind this client to a project's configured workflow. Jira resolves
+  // transitions by name, so every operation must use the same flow.
+  useStatusFlow(statusFlow) {
+    this.statusFlow = statusFlowFor({ statusFlow });
+    this.statuses = this.statusFlow.statuses;
+    this.transitions = this.statusFlow.transitions;
+    return this;
   }
 
   // `pathFn` is a tagged-template function so the Forge transport can build a
@@ -53,20 +63,20 @@ export class JiraClient {
 
   async findClaimable() {
     return this.search(
-      `project = ${this.project} AND status = "${STATUS.READY}" ORDER BY priority DESC, created ASC`,
+      `project = ${this.project} AND status = "${jqlText(this.statuses.ready)}" ORDER BY priority DESC, created ASC`,
       { fields: Object.values(this.fields) },
     );
   }
 
   async findInBuild() {
     return this.search(
-      `project = ${this.project} AND status = "${STATUS.IN_BUILD}" ORDER BY priority DESC, created ASC`,
+      `project = ${this.project} AND status = "${jqlText(this.statuses.inBuild)}" ORDER BY priority DESC, created ASC`,
       { maxResults: 100, fields: Object.values(this.fields) },
     );
   }
 
   async findFailed() {
-    return this.search(`project = ${this.project} AND status = "${STATUS.FAILED}"`, {
+    return this.search(`project = ${this.project} AND status = "${jqlText(this.statuses.failed)}"`, {
       maxResults: 100,
       fields: Object.values(this.fields),
     });
@@ -148,7 +158,7 @@ export class JiraClient {
 
   // Claim = the CAS transition plus the worker/lease fields in one request.
   async claim(key, { workerId, now = new Date() }) {
-    return this.transition(key, TRANSITION.CLAIM, {
+    return this.transition(key, this.transitions.claim, {
       fields: {
         [this.fields.worker]: workerId,
         [this.fields.lease]: toJiraDateTime(now),
@@ -166,7 +176,7 @@ export class JiraClient {
       [this.fields.branch]: branch,
       [this.fields.pr]: prUrl,
     });
-    return this.transition(key, TRANSITION.REPORT);
+    return this.transition(key, this.transitions.report);
   }
 
   // Requeue clears the claim fields and moves In Build -> Ready for Build.
@@ -181,16 +191,16 @@ export class JiraClient {
   // Failed -> Ready for Build is also valid on the board, so a ticket that a
   // failed run left in Failed can be requeued by a human without a special case.
   async clearClaim(key, status) {
-    const canClear = status === STATUS.IN_BUILD || status === STATUS.FAILED;
+    const canClear = status === this.statuses.inBuild || status === this.statuses.failed;
     if (canClear) {
       await this.setFields(key, { [this.fields.worker]: null, [this.fields.lease]: null });
     }
-    const transition = await this.transition(key, TRANSITION.REQUEUE);
+    const transition = await this.transition(key, this.transitions.requeue);
     return { key, from: status, to: transition.to };
   }
 
   async reject(key, { reason = 'rejected' } = {}) {
-    const result = await this.transition(key, TRANSITION.REJECT);
+    const result = await this.transition(key, this.transitions.reject);
     if (reason) await this.comment(key, reason);
     return result;
   }
@@ -209,13 +219,13 @@ export class JiraClient {
     const issue = await this.getIssue(key, { fields: [] });
     const labels = Array.from(new Set([...(issue.labels || []), READY_LABEL]));
 
-    if (issue.status === STATUS.TRIAGED) {
-      const result = await this.transitionCarrying(key, TRANSITION.MARK_READY, { labels });
-      return { key, status: STATUS.READY, labels, via: result.via };
+    if (issue.status === this.statuses.triaged) {
+      const result = await this.transitionCarrying(key, this.transitions.markReady, { labels });
+      return { key, status: this.statuses.ready, labels, via: result.via };
     }
-    if (issue.status === STATUS.READY) {
+    if (issue.status === this.statuses.ready) {
       await this.setFields(key, { labels });
-      return { key, status: STATUS.READY, labels, via: 'update' };
+      return { key, status: this.statuses.ready, labels, via: 'update' };
     }
     throw new JiraError(`${key} is ${issue.status}; only Triaged or Ready tickets can be dispatched`, {
       status: 409,

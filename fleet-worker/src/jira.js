@@ -5,7 +5,7 @@
 // transition and rejects it with HTTP 400 if the source status no longer
 // matches, which is the compare-and-swap the whole concurrency story rests on.
 import { fieldText, textToAdf, extractAcceptanceCriteria } from './adf.js';
-import { STATUS, TRANSITION } from './config.js';
+import { jqlText, statusFlowFor } from './config.js';
 
 export class JiraError extends Error {
   constructor(message, { status, body } = {}) {
@@ -17,12 +17,23 @@ export class JiraError extends Error {
 }
 
 export class JiraClient {
-  constructor({ baseUrl, email, token, project, fields, fetchImpl = globalThis.fetch }) {
+  constructor({ baseUrl, email, token, project, fields, statusFlow, statuses, transitions, fetchImpl = globalThis.fetch }) {
     this.baseUrl = String(baseUrl).replace(/\/+$/, '');
     this.project = project;
     this.fields = fields;
+    this.useStatusFlow(statusFlowFor({ statusFlow, jira: { statuses, transitions } }));
     this.auth = `Basic ${Buffer.from(`${email}:${token}`).toString('base64')}`;
     this.fetchImpl = fetchImpl;
+  }
+
+  // Bind this client to a project's configured workflow. Jira resolves
+  // transitions by name, so every operation must use the same flow.
+  useStatusFlow(statusFlow) {
+    this.statusFlow = statusFlowFor({ statusFlow });
+    this.statuses = this.statusFlow.statuses;
+    this.transitions = this.statusFlow.transitions;
+    this.transitionNames = this.transitions;
+    return this;
   }
 
   async request(method, path, { query, body } = {}) {
@@ -78,9 +89,9 @@ export class JiraClient {
     return this.search(jql, { fields: Object.values(this.fields) });
   }
 
-  // All In Build tickets — used by the reaper to find stale leases.
+  // All active tickets — used by the reaper to find stale leases.
   async findInBuild() {
-    const jql = `project = ${this.project} AND status = "${STATUS.IN_BUILD}"`;
+    const jql = `project = ${this.project} AND status = "${jqlText(this.statuses.inBuild)}"`;
     return this.search(jql, { maxResults: 100, fields: Object.values(this.fields) });
   }
 
@@ -154,12 +165,12 @@ export class JiraClient {
     };
 
     try {
-      return await this.transition(key, TRANSITION.CLAIM, { fields: claimFields });
+      return await this.transition(key, this.transitions.claim, { fields: claimFields });
     } catch (err) {
       if (!isFieldNotOnScreen(err)) throw err;
 
       // Retry without fields: this is the compare-and-swap on its own.
-      const result = await this.transition(key, TRANSITION.CLAIM);
+      const result = await this.transition(key, this.transitions.claim);
       await this.setFields(key, claimFields);
       return { ...result, fieldsDeferred: true };
     }
@@ -176,7 +187,7 @@ export class JiraClient {
       [this.fields.branch]: branch,
       [this.fields.pr]: prUrl,
     });
-    return this.transition(key, TRANSITION.REPORT);
+    return this.transition(key, this.transitions.report);
   }
 
   // Requeue (used by the reaper, on timeout, and by reset_claim): clear the
@@ -186,7 +197,7 @@ export class JiraClient {
       [this.fields.worker]: null,
       [this.fields.lease]: null,
     });
-    const result = await this.transition(key, TRANSITION.REQUEUE);
+    const result = await this.transition(key, this.transitions.requeue);
     if (reason) await this.comment(key, reason);
     return result;
   }
@@ -197,7 +208,7 @@ export class JiraClient {
       const used = toNumber(issue.raw?.fields?.[this.fields.retry]) ?? 0;
       await this.setFields(key, { [this.fields.retry]: used + 1 });
     }
-    const result = await this.transition(key, TRANSITION.REJECT);
+    const result = await this.transition(key, this.transitions.reject);
     if (reason) await this.comment(key, reason);
     return result;
   }

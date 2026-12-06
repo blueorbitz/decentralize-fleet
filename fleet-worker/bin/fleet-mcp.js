@@ -12,6 +12,7 @@ const jira = new JiraClient({
   token: cfg.jira.token,
   project: cfg.jira.project,
   fields: cfg.jira.fields,
+  statusFlow: cfg.statusFlow,
 });
 const server = createMcpServer({ jira, cfg, logger: console });
 

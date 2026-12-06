@@ -55,7 +55,9 @@ export default function FleetActions({ model, onChanged }) {
             {actions.requeueLabel}
           </Button>
         ) : null}
-        {actionHint(actions) ? <span className="fleet-faint">{actionHint(actions)}</span> : null}
+        {actionHint(actions, model.statuses?.ready) ? (
+          <span className="fleet-faint">{actionHint(actions, model.statuses?.ready)}</span>
+        ) : null}
       </div>
     </div>
   );

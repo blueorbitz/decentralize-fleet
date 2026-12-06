@@ -1,9 +1,13 @@
-// Config + the hard-coded fleet constants.
+// Config + the fleet defaults.
 //
 // The design doc (docs/grill/codegeist-jira-ai-fleet.md) pins these numbers as
 // constants rather than config: lease refresh 5 min, stale 15 min, run timeout
 // 2h, retry budget 1, poll 30-60s. They are exported here so the worker, the
 // reaper and the tests all read the same values. Tests may override timings.
+//
+// Status and transition names are the exception: a project can use any Jira
+// workflow, so those names are configurable. The defaults below are also the
+// app's defaults; settings sends overrides through the generated worker .env.
 import os from 'node:os';
 
 export const CONSTANTS = {
@@ -16,24 +20,110 @@ export const CONSTANTS = {
   HEARTBEAT_INTERVAL_MS: 30_000,
 };
 
-// Kanban state machine (High #4 in the doc).
+// The default Kanban state machine (High #4 in the doc). The keys are semantic
+// roles, the values are Jira names; a project can override every one.
+export const DEFAULT_STATUS_FLOW = {
+  statuses: {
+    backlog: 'Backlog',
+    triaged: 'Triaged',
+    ready: 'Ready for Build',
+    inBuild: 'In Build',
+    inReview: 'In Review',
+    done: 'Done',
+    failed: 'Failed',
+  },
+  transitions: {
+    markReady: 'Mark Ready',
+    claim: 'Claim',
+    report: 'Report PR',
+    requeue: 'Requeue',
+    reject: 'Reject',
+  },
+};
+
+// Backwards-compatible views of the default flow. Runtime code should use the
+// configured flow passed to it; these remain for defaults and contract tests.
 export const STATUS = {
-  BACKLOG: 'Backlog',
-  TRIAGED: 'Triaged',
-  READY: 'Ready for Build',
-  IN_BUILD: 'In Build',
-  IN_REVIEW: 'In Review',
-  DONE: 'Done',
-  FAILED: 'Failed',
+  BACKLOG: DEFAULT_STATUS_FLOW.statuses.backlog,
+  TRIAGED: DEFAULT_STATUS_FLOW.statuses.triaged,
+  READY: DEFAULT_STATUS_FLOW.statuses.ready,
+  IN_BUILD: DEFAULT_STATUS_FLOW.statuses.inBuild,
+  IN_REVIEW: DEFAULT_STATUS_FLOW.statuses.inReview,
+  DONE: DEFAULT_STATUS_FLOW.statuses.done,
+  FAILED: DEFAULT_STATUS_FLOW.statuses.failed,
 };
 
 // Transition names, resolved by name against the issue's available transitions.
 export const TRANSITION = {
-  CLAIM: 'Claim', // Ready for Build -> In Build
-  REPORT: 'Report PR', // In Build -> In Review
-  REQUEUE: 'Requeue', // In Build -> Ready for Build
-  REJECT: 'Reject', // In Build -> Failed
+  MARK_READY: DEFAULT_STATUS_FLOW.transitions.markReady,
+  CLAIM: DEFAULT_STATUS_FLOW.transitions.claim,
+  REPORT: DEFAULT_STATUS_FLOW.transitions.report,
+  REQUEUE: DEFAULT_STATUS_FLOW.transitions.requeue,
+  REJECT: DEFAULT_STATUS_FLOW.transitions.reject,
 };
+
+export const STATUS_KEYS = Object.keys(DEFAULT_STATUS_FLOW.statuses);
+export const TRANSITION_KEYS = Object.keys(DEFAULT_STATUS_FLOW.transitions);
+
+export function normalizeStatusFlow(raw = {}) {
+  const statuses = raw?.statuses || raw?.status || {};
+  const transitions = raw?.transitions || {};
+  return {
+    statuses: {
+      backlog: text(statuses.backlog ?? statuses.BACKLOG, DEFAULT_STATUS_FLOW.statuses.backlog),
+      triaged: text(statuses.triaged ?? statuses.TRIAGED, DEFAULT_STATUS_FLOW.statuses.triaged),
+      ready: text(statuses.ready ?? statuses.READY ?? statuses.readyForBuild, DEFAULT_STATUS_FLOW.statuses.ready),
+      inBuild: text(statuses.inBuild ?? statuses.IN_BUILD ?? statuses.in_build, DEFAULT_STATUS_FLOW.statuses.inBuild),
+      inReview: text(statuses.inReview ?? statuses.IN_REVIEW ?? statuses.in_review, DEFAULT_STATUS_FLOW.statuses.inReview),
+      done: text(statuses.done ?? statuses.DONE, DEFAULT_STATUS_FLOW.statuses.done),
+      failed: text(statuses.failed ?? statuses.FAILED, DEFAULT_STATUS_FLOW.statuses.failed),
+    },
+    transitions: {
+      markReady: text(transitions.markReady ?? transitions.MARK_READY ?? transitions.mark_ready, DEFAULT_STATUS_FLOW.transitions.markReady),
+      claim: text(transitions.claim ?? transitions.CLAIM, DEFAULT_STATUS_FLOW.transitions.claim),
+      report: text(transitions.report ?? transitions.REPORT, DEFAULT_STATUS_FLOW.transitions.report),
+      requeue: text(transitions.requeue ?? transitions.REQUEUE, DEFAULT_STATUS_FLOW.transitions.requeue),
+      reject: text(transitions.reject ?? transitions.REJECT, DEFAULT_STATUS_FLOW.transitions.reject),
+    },
+  };
+}
+
+export function statusFlowFromEnv(env = process.env) {
+  return normalizeStatusFlow({
+    statuses: {
+      backlog: env.FLEET_STATUS_BACKLOG,
+      triaged: env.FLEET_STATUS_TRIAGED,
+      ready: env.FLEET_STATUS_READY,
+      inBuild: env.FLEET_STATUS_IN_BUILD,
+      inReview: env.FLEET_STATUS_IN_REVIEW,
+      done: env.FLEET_STATUS_DONE,
+      failed: env.FLEET_STATUS_FAILED,
+    },
+    transitions: {
+      markReady: env.FLEET_TRANSITION_MARK_READY,
+      claim: env.FLEET_TRANSITION_CLAIM,
+      report: env.FLEET_TRANSITION_REPORT,
+      requeue: env.FLEET_TRANSITION_REQUEUE,
+      reject: env.FLEET_TRANSITION_REJECT,
+    },
+  });
+}
+
+export function statusFlowFor(cfg = {}) {
+  return normalizeStatusFlow(
+    cfg.statusFlow ||
+      cfg.jira?.statusFlow || {
+        statuses: cfg.jira?.statuses,
+        transitions: cfg.jira?.transitions,
+      },
+  );
+}
+
+function text(value, fallback) {
+  if (value === undefined || value === null) return fallback;
+  const str = String(value).trim();
+  return str || fallback;
+}
 
 // Fleet custom fields. On real Jira these are customfield_XXXXX ids; set the
 // env vars to the real ids. The names below match the mock server and the doc.
@@ -123,18 +213,42 @@ export function loadConfig(argv = process.argv.slice(2), env = process.env) {
     retry: pick(args, env, 'field-retry', 'FLEET_FIELD_RETRY', DEFAULT_FIELDS.retry),
   };
 
+  const envFlow = statusFlowFromEnv(env);
+  const statusFlow = normalizeStatusFlow({
+    statuses: {
+      backlog: pick(args, env, 'status-backlog', null, envFlow.statuses.backlog),
+      triaged: pick(args, env, 'status-triaged', null, envFlow.statuses.triaged),
+      ready: pick(args, env, 'status-ready', null, envFlow.statuses.ready),
+      inBuild: pick(args, env, 'status-in-build', null, envFlow.statuses.inBuild),
+      inReview: pick(args, env, 'status-in-review', null, envFlow.statuses.inReview),
+      done: pick(args, env, 'status-done', null, envFlow.statuses.done),
+      failed: pick(args, env, 'status-failed', null, envFlow.statuses.failed),
+    },
+    transitions: {
+      markReady: pick(args, env, 'transition-mark-ready', null, envFlow.transitions.markReady),
+      claim: pick(args, env, 'transition-claim', null, envFlow.transitions.claim),
+      report: pick(args, env, 'transition-report', null, envFlow.transitions.report),
+      requeue: pick(args, env, 'transition-requeue', null, envFlow.transitions.requeue),
+      reject: pick(args, env, 'transition-reject', null, envFlow.transitions.reject),
+    },
+  });
+
   const cfg = {
     command,
     help: Boolean(args.help),
     verbose: Boolean(args.verbose),
     dryRun: Boolean(args['dry-run']),
     once: Boolean(args.once),
+    statusFlow,
     jira: {
       baseUrl: baseUrl ? String(baseUrl).replace(/\/+$/, '') : undefined,
       email,
       token,
       project: pick(args, env, 'project', 'FLEET_PROJECT', 'FLT'),
       fields,
+      statusFlow,
+      statuses: statusFlow.statuses,
+      transitions: statusFlow.transitions,
       jql: pick(args, env, 'jql', 'FLEET_JQL'),
     },
     repo: {
@@ -207,5 +321,9 @@ function validateConfig(cfg) {
 
 export function jqlFor(cfg) {
   if (cfg.jira.jql) return cfg.jira.jql;
-  return `project = ${cfg.jira.project} AND status = "${STATUS.READY}" ORDER BY priority DESC, created ASC`;
+  return `project = ${cfg.jira.project} AND status = "${jqlText(statusFlowFor(cfg).statuses.ready)}" ORDER BY priority DESC, created ASC`;
+}
+
+export function jqlText(value) {
+  return String(value).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
 }

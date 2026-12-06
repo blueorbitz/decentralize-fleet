@@ -116,6 +116,7 @@ async function main() {
     token: cfg.token,
     project: cfg.project,
     fields: DEFAULT_FIELDS,
+    statusFlow: cfg.statusFlow,
   });
 
   let me;

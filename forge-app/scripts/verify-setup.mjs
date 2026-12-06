@@ -17,7 +17,7 @@ import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
 import { JiraClient } from '../src/jira.js';
 import { basicTransport } from '../src/transports.js';
-import { DEFAULT_FIELDS, DEFAULT_PROJECT } from '../src/config.js';
+import { DEFAULT_FIELDS, DEFAULT_PROJECT, DEFAULT_STATUS_FLOW, statusFlowFromEnv } from '../src/config.js';
 import { validateConfig } from '../src/setup-check.js';
 
 function main() {
@@ -38,13 +38,15 @@ function main() {
     process.exit(2);
   }
 
+  const statusFlow = statusFlowFromEnv(process.env);
   const client = new JiraClient({
     transport: basicTransport({ baseUrl, email, token }),
     project: values.project,
     fields: DEFAULT_FIELDS,
+    statusFlow,
   });
 
-  verify({ client, project: values.project }).then(
+  verify({ client, project: values.project, statusFlow }).then(
     (ok) => process.exit(ok ? 0 : 1),
     (err) => {
       console.error(`verification failed: ${err.message}`);
@@ -55,8 +57,8 @@ function main() {
 }
 
 // Keeps the CLI's printed report, but every line comes from the shared checks.
-export async function verify({ client, project, log = console.log }) {
-  const record = { projectKey: project, fields: { ...DEFAULT_FIELDS } };
+export async function verify({ client, project, statusFlow = DEFAULT_STATUS_FLOW, log = console.log }) {
+  const record = { projectKey: project, fields: { ...DEFAULT_FIELDS }, statusFlow };
   log(`Fleet readiness — project ${project}\n`);
   const result = await validateConfig({ jira: client, record });
   for (const line of result.lines) log(line);

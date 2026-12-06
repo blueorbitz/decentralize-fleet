@@ -48,6 +48,7 @@ export async function settingsHandler(payload, runtimePayload) {
     transport: forgeTransport({ asApp, route }),
     project: cfg.jira.project,
     fields: cfg.jira.fields,
+    statusFlow: cfg.statusFlow,
   });
   const service = createSettingsService({ store, env: process.env, jira });
   const definitions = makeResolver(

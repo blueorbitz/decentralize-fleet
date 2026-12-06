@@ -11,7 +11,7 @@ import { GitClient, branchFor } from './git.js';
 import { createGitHost } from './git-host.js';
 import { runAdapter } from './adapter-runner.js';
 import { createHeartbeat } from './heartbeat.js';
-import { STATUS, jqlFor } from './config.js';
+import { jqlFor, statusFlowFor } from './config.js';
 
 const defaultSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -32,12 +32,14 @@ export class Worker {
   constructor({ cfg, logger, jira, git, gitHost, heartbeat, sleep = defaultSleep, now = () => Date.now(), clock = () => new Date() }) {
     this.cfg = cfg;
     this.log = logger;
+    this.statusFlow = statusFlowFor(cfg);
     this.jira = jira || new JiraClient({
       baseUrl: cfg.jira.baseUrl,
       email: cfg.jira.email,
       token: cfg.jira.token,
       project: cfg.jira.project,
       fields: cfg.jira.fields,
+      statusFlow: this.statusFlow,
     });
     this.git = git || new GitClient({ dir: cfg.repo.path, remote: cfg.repo.remote, baseBranch: cfg.repo.baseBranch });
     this.host = gitHost || createGitHost(cfg.gitHost);
@@ -123,7 +125,7 @@ export class Worker {
     const claimedAt = this.clock();
 
     // Step 2 — claim: the CAS status transition carries the worker + lease.
-    this.log.info(`claim → transition ${STATUS.READY} → ${STATUS.IN_BUILD}  (CAS)`);
+    this.log.info(`claim → transition ${this.statusFlow.statuses.ready} → ${this.statusFlow.statuses.inBuild}  (CAS)`);
     let transition;
     try {
       transition = await this.jira.claim(key, { workerId: this.workerId, now: claimedAt });
@@ -136,10 +138,10 @@ export class Worker {
         // else moved it off Ready, so if it is still Ready this was a real
         // error and must not be swallowed as "moving on".
         const current = await this.jira.getIssue(key, { fields: [] }).catch(() => null);
-        const stillClaimable = current?.status === STATUS.READY;
+        const stillClaimable = current?.status === this.statusFlow.statuses.ready;
         if (stillClaimable) {
           throw new JiraError(
-            `claim failed for ${key} with HTTP 400 but the ticket is still "${STATUS.READY}", ` +
+            `claim failed for ${key} with HTTP 400 but the ticket is still "${this.statusFlow.statuses.ready}", ` +
               `so this is not a lost race: ${err.message}`,
             { status: err.status, body: err.body },
           );
@@ -247,7 +249,7 @@ export class Worker {
       key,
       `Fleet run finished on \`${this.workerId}\`.\n\n- Branch: \`${branch}\`\n- Commit: \`${commitSha.slice(0, 8)}\`\n- Pull request: ${pr.url || '(none)'}\n- Tests: ${result.tests?.passed ?? '?'}/${result.tests?.ran ?? '?'}\n\nAwaiting human review — the fleet never merges.`,
     );
-    this.log.info(`pushed ${branch} · PR ${pr.url} · transition ${STATUS.IN_BUILD} → ${STATUS.IN_REVIEW}`);
+    this.log.info(`pushed ${branch} · PR ${pr.url} · transition ${this.statusFlow.statuses.inBuild} → ${this.statusFlow.statuses.inReview}`);
     return { status: 'completed', branch, prUrl: pr.url, commitSha, tests: result.tests };
   }
 
@@ -307,15 +309,19 @@ export function buildPrBody({ key, snapshot, result, branch, baseBranch, workerI
 // The scheduled half of the fleet (grill Low #7): scan In Build, requeue any
 // claim whose lease is stale so a crashed worker self-heals in Jira.
 export async function reap({ cfg, jira, logger, now = () => Date.now() }) {
+  const flow = statusFlowFor(cfg);
+  // Keep a caller-provided client on the same workflow as the config. The CLI
+  // already constructs them together; this makes direct callers just as safe.
+  jira.useStatusFlow?.(flow);
   const inBuild = await jira.findInBuild();
   const stale = inBuild.filter((t) => isLeaseStale(t.lease, { now: now(), staleMs: cfg.timings.leaseStaleMs }));
   for (const t of stale) {
-    logger.warn(`reaper: ${t.key} In Build, lease stale (worker=${t.worker}) → requeue`);
+    logger.warn(`reaper: ${t.key} ${flow.statuses.inBuild}, lease stale (worker=${t.worker}) → requeue`);
     await jira.setFields(t.key, { [cfg.jira.fields.retry]: (t.retry ?? 0) + 1 });
     await jira.requeue(t.key, {
       reason: `Requeued after lease expiry (worker \`${t.worker ?? 'unknown'}\`). Cleared fleet_worker and fleet_lease.`,
     });
   }
-  logger.info(`reaper: scanned ${inBuild.length} In Build, requeued ${stale.length}`);
+  logger.info(`reaper: scanned ${inBuild.length} ${flow.statuses.inBuild}, requeued ${stale.length}`);
   return { scanned: inBuild.length, requeued: stale.length, keys: stale.map((t) => t.key) };
 }

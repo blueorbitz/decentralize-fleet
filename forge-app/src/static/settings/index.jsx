@@ -6,9 +6,8 @@
 // src/settings/resolver.js. That split exists because @forge/react refuses to
 // load outside a Forge host, so the model is what the tests can reach.
 //
-// It renders the page the grill doc describes: connection, worker timings, MCP
-// tokens, the generated worker .env, the MCP client config, the read-only
-// protocol, and Test connection.
+// It renders connection, the configurable status flow, worker timings, MCP
+// tokens, the generated worker .env, the MCP client config, and Test connection.
 import React, { useCallback, useEffect, useState } from 'react';
 import ForgeReconciler, {
   Box,
@@ -18,7 +17,6 @@ import ForgeReconciler, {
   Heading,
   Inline,
   Label,
-  Lozenge,
   SectionMessage,
   Spinner,
   Stack,
@@ -26,7 +24,16 @@ import ForgeReconciler, {
   Textfield,
 } from '@forge/react';
 import { invoke } from '@forge/bridge';
-import { CONNECTION_INPUTS, TIMING_INPUTS, buildPageState, formToRecord, formatTimestamp, validationView } from './model.js';
+import {
+  CONNECTION_INPUTS,
+  TIMING_INPUTS,
+  STATUS_INPUTS,
+  TRANSITION_INPUTS,
+  buildPageState,
+  formToRecord,
+  formatTimestamp,
+  validationView,
+} from './model.js';
 
 const App = () => {
   const [payload, setPayload] = useState(null);
@@ -160,8 +167,6 @@ const App = () => {
             <CodeBlock language="json" text={mcpConfig} />
           </Stack>
         ) : null}
-
-        <ProtocolSection />
       </Stack>
     </Box>
   );
@@ -236,6 +241,38 @@ function SettingsForm({ state, onSaved, onValidated, onEnvBlock }) {
       </Stack>
 
       <Stack space="space.100">
+        <Heading size="medium">Status flow</Heading>
+        <Text size="small" color="color.text.subtlest">
+          These names must match this project's Jira workflow. The app and the generated worker .env use them for
+          every status check and transition, so a workflow can call a state "Development" instead of "In Build".
+        </Text>
+        <Heading size="small">Statuses</Heading>
+        <Stack space="space.150">
+          {STATUS_INPUTS.map((input) => (
+            <FlowInput
+              key={input.name}
+              input={input}
+              value={values[input.name] ?? ''}
+              readOnly={readOnly}
+              onChange={(value) => setField(input.name, value)}
+            />
+          ))}
+        </Stack>
+        <Heading size="small">Transitions</Heading>
+        <Stack space="space.150">
+          {TRANSITION_INPUTS.map((input) => (
+            <FlowInput
+              key={input.name}
+              input={input}
+              value={values[input.name] ?? ''}
+              readOnly={readOnly}
+              onChange={(value) => setField(input.name, value)}
+            />
+          ))}
+        </Stack>
+      </Stack>
+
+      <Stack space="space.100">
         <Heading size="medium">Worker timings</Heading>
         <Text size="small" color="color.text.subtlest">
           Lease refresh and retry budget are worker-only; the app stores them so the generated .env is complete.
@@ -286,15 +323,34 @@ function SettingsForm({ state, onSaved, onValidated, onEnvBlock }) {
   );
 }
 
-// The record is nested (fields.worker, timings.leaseRefreshMs); the inputs are
-// addressed by dotted name, so the form works on one flat object.
-function flatten(values = {}) {
-  const out = {};
+function FlowInput({ input, value, readOnly, onChange }) {
+  return (
+    <Box>
+      <Label labelFor={`fleet-${input.name}`}>{input.label}</Label>
+      <Textfield
+        id={`fleet-${input.name}`}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        isReadOnly={readOnly}
+        isMonospaced
+      />
+      <Text size="small" color="color.text.subtlest">
+        {input.hint}
+      </Text>
+    </Box>
+  );
+}
+
+// The record is nested (statusFlow.statuses.ready); the inputs are addressed by
+// dotted name, so the form works on one flat object. Recurse through every
+// level rather than assuming one, because status flow is three levels deep.
+function flatten(values = {}, prefix = '', out = {}) {
   for (const [key, value] of Object.entries(values)) {
-    if (value && typeof value === 'object') {
-      for (const [inner, innerValue] of Object.entries(value)) out[`${key}.${inner}`] = innerValue;
+    const path = prefix ? `${prefix}.${key}` : key;
+    if (value && typeof value === 'object' && !Array.isArray(value)) {
+      flatten(value, path, out);
     } else {
-      out[key] = value;
+      out[path] = value;
     }
   }
   return out;
@@ -306,6 +362,10 @@ function payloadRecord(state) {
   return {
     projectKey: state.project?.key,
     fields: { ...state.values.fields },
+    statusFlow: {
+      statuses: { ...state.values.statusFlow.statuses },
+      transitions: { ...state.values.statusFlow.transitions },
+    },
     timings: { ...state.values.timings },
     worker: { ...state.values.worker },
   };
@@ -505,33 +565,6 @@ function TokenList({ tokens, revealed, readOnly, setError, setRevealed, onChange
           </Stack>
         </Box>
       ))}
-    </Stack>
-  );
-}
-
-function ProtocolSection() {
-  const [protocol, setProtocol] = useState(null);
-  useEffect(() => {
-    invoke('fleet.settings.protocol').then(setProtocol).catch(() => setProtocol(null));
-  }, []);
-  if (!protocol) return null;
-  return (
-    <Stack space="space.100">
-      <Heading size="medium">Protocol (read-only)</Heading>
-      <Text>
-        The worker and this app resolve these names, so they are fixed. Editing one here would break the fleet silently.
-      </Text>
-      <Inline space="space.100" shouldWrap>
-        {protocol.transitions.map((name) => (
-          <Lozenge key={name} appearance="information">
-            {name}
-          </Lozenge>
-        ))}
-        <Lozenge appearance="success">{protocol.readyLabel}</Lozenge>
-      </Inline>
-      <Text size="small" color="color.text.subtlest">
-        {`Statuses: ${protocol.statuses.join(' · ')}`}
-      </Text>
     </Stack>
   );
 }

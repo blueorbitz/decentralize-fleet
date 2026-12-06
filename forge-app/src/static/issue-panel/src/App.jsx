@@ -50,7 +50,7 @@ export default function App() {
     <div className="fleet-root">
       <header className="fleet-header">
         <h2 className="fleet-title">Fleet</h2>
-        <StatusLozenge status={model.status} />
+        <StatusLozenge status={model.status} statuses={model.statuses} />
         <span className="fleet-faint fleet-mono">{model.key}</span>
       </header>
 
@@ -79,9 +79,9 @@ export default function App() {
         </div>
       ) : null}
 
-      <AcceptanceCriteria items={model.acceptanceCriteria} done={model.status === 'Done'} />
+      <AcceptanceCriteria items={model.acceptanceCriteria} done={model.isDone} />
 
-      <RunLog entries={model.log} />
+      <RunLog entries={model.log} readyStatus={model.statuses?.ready} />
 
       <FleetActions model={model} onChanged={load} />
     </div>

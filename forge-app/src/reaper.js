@@ -9,10 +9,11 @@
 // and never talks to a worker. It only repairs Jira state, using the same
 // Requeue transition and fields a worker uses.
 import { isLeaseStale } from './jira.js';
-import { STATUS, TRANSITION, CONSTANTS } from './config.js';
+import { CONSTANTS, statusFlowFor } from './config.js';
 
-export function findStale(tickets, { now = Date.now(), staleMs = CONSTANTS.LEASE_STALE_MS }) {
-  return tickets.filter((t) => t.status === STATUS.IN_BUILD && isLeaseStale(t.lease, { now, staleMs }));
+export function findStale(tickets, { now = Date.now(), staleMs = CONSTANTS.LEASE_STALE_MS, statusFlow, statuses } = {}) {
+  const flow = statusFlowFor({ statusFlow: statusFlow || (statuses ? { statuses } : undefined) });
+  return tickets.filter((t) => t.status === flow.statuses.inBuild && isLeaseStale(t.lease, { now, staleMs }));
 }
 
 export function humanAge(lease, now) {
@@ -22,9 +23,19 @@ export function humanAge(lease, now) {
   return `${minutes}m since last refresh`;
 }
 
-export async function reap({ jira, fields, staleMs = CONSTANTS.LEASE_STALE_MS, now = Date.now(), logger = console }) {
+export async function reap({
+  jira,
+  fields,
+  statusFlow,
+  statuses,
+  staleMs = CONSTANTS.LEASE_STALE_MS,
+  now = Date.now(),
+  logger = console,
+}) {
+  const flow = statusFlowFor({ statusFlow: statusFlow || jira.statusFlow || (statuses ? { statuses } : undefined) });
+  jira.useStatusFlow?.(flow);
   const inBuild = await jira.findInBuild();
-  const stale = findStale(inBuild, { now, staleMs });
+  const stale = findStale(inBuild, { now, staleMs, statusFlow: flow });
 
   const requeued = [];
   for (const ticket of stale) {
@@ -43,7 +54,7 @@ export async function reap({ jira, fields, staleMs = CONSTANTS.LEASE_STALE_MS, n
         `which is past the ${Math.round(staleMs / 60_000)} minute staleness window.\n\n` +
         `Cleared \`${fields.worker}\` and \`${fields.lease}\`. Retry budget used: ${retry}.`,
     );
-    await jira.transition(ticket.key, TRANSITION.REQUEUE);
+    await jira.transition(ticket.key, flow.transitions.requeue);
     requeued.push({ key: ticket.key, worker, retry });
   }
 

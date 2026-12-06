@@ -3,6 +3,7 @@
 // src/static/settings/index.jsx renders these; @forge/react refuses to load
 // outside a Forge host, so anything worth asserting lives here instead. The
 // components are then thin: they map this model to UI Kit components.
+import { normalizeStatusFlow } from '../../config.js';
 
 // The editable inputs, in the order the page renders them. `path` is the value
 // path inside a record, so one form maps to the record shape the service saves.
@@ -33,14 +34,45 @@ export const TIMING_INPUTS = [
   },
 ];
 
+// Jira workflow names, keyed by the role the fleet needs. These used to be a
+// fixed protocol; now they are ordinary per-project settings. The matching
+// transition names are what the worker resolves against the issue's available
+// Jira transitions.
+export const STATUS_INPUTS = [
+  { name: 'statusFlow.statuses.backlog', label: 'Backlog status', hint: 'Initial backlog status on the board.' },
+  { name: 'statusFlow.statuses.triaged', label: 'Triaged status', hint: 'A ticket ready to be dispatched to the fleet.' },
+  { name: 'statusFlow.statuses.ready', label: 'Ready status', hint: 'The queue workers poll for claimable tickets.' },
+  { name: 'statusFlow.statuses.inBuild', label: 'In Build status', hint: 'A worker has claimed the ticket and is building it.' },
+  { name: 'statusFlow.statuses.inReview', label: 'In Review status', hint: 'The worker opened a PR; a human reviews it.' },
+  { name: 'statusFlow.statuses.done', label: 'Done status', hint: 'The work is complete.' },
+  { name: 'statusFlow.statuses.failed', label: 'Failed status', hint: 'The retry budget is spent; a human must decide.' },
+];
+
+export const TRANSITION_INPUTS = [
+  { name: 'statusFlow.transitions.markReady', label: 'Mark Ready transition', hint: 'Triaged → Ready.' },
+  { name: 'statusFlow.transitions.claim', label: 'Claim transition', hint: 'Ready → In Build. This is the atomic claim.' },
+  { name: 'statusFlow.transitions.report', label: 'Report PR transition', hint: 'In Build → In Review.' },
+  { name: 'statusFlow.transitions.requeue', label: 'Requeue transition', hint: 'In Build → Ready (also used to recover Failed).' },
+  { name: 'statusFlow.transitions.reject', label: 'Reject transition', hint: 'In Build → Failed.' },
+];
+
+export const STATUS_FLOW_INPUTS = [...STATUS_INPUTS, ...TRANSITION_INPUTS];
+// A concise alias for callers that render the whole flow as one section.
+export const FLOW_INPUTS = STATUS_FLOW_INPUTS;
+
 // UI Kit's `useForm` uses dot syntax for nested fields (`register('fields.worker')`
 // submits `{ fields: { worker } }`), so the form values are the record shape with
 // numbers kept as strings. `formValues` seeds `defaultValues`; `formToRecord`
 // turns a submission back into what the service saves.
 export function formValues(record) {
+  const statusFlow = normalizeStatusFlow(record.statusFlow);
   return {
     projectKey: record.projectKey,
     fields: { ...record.fields },
+    statusFlow: {
+      statuses: { ...statusFlow.statuses },
+      transitions: { ...statusFlow.transitions },
+    },
     timings: { leaseStaleMs: record.timings.leaseStaleMs },
     worker: { leaseRefreshMs: record.worker.leaseRefreshMs, retryBudget: record.worker.retryBudget },
   };
@@ -48,23 +80,53 @@ export function formValues(record) {
 
 // Apply a form's values back onto the record shape the service expects.
 export function formToRecord(values, { record, projectKey }) {
+  // The UI keeps dotted keys (statusFlow.statuses.ready) in state, while tests
+  // and callers may pass the equivalent nested record. Read both shapes.
+  const flowInput = values?.statusFlow || flatFlow(values) || record.statusFlow;
   return {
-    projectKey: values?.projectKey ?? record.projectKey ?? projectKey,
+    projectKey: readPath(values, 'projectKey') ?? record.projectKey ?? projectKey,
     fields: {
-      worker: values?.fields?.worker,
-      lease: values?.fields?.lease,
-      branch: values?.fields?.branch,
-      pr: values?.fields?.pr,
-      retry: values?.fields?.retry,
+      worker: readPath(values, 'fields.worker'),
+      lease: readPath(values, 'fields.lease'),
+      branch: readPath(values, 'fields.branch'),
+      pr: readPath(values, 'fields.pr'),
+      retry: readPath(values, 'fields.retry'),
     },
+    // An old caller may submit a record from before status flow was editable.
+    // Preserve that shape; a current form always includes the flow.
+    ...(flowInput ? { statusFlow: normalizeStatusFlow(flowInput) } : {}),
     timings: {
-      leaseStaleMs: numberOr(values?.timings?.leaseStaleMs, record.timings.leaseStaleMs),
+      leaseStaleMs: numberOr(readPath(values, 'timings.leaseStaleMs'), record.timings.leaseStaleMs),
     },
     worker: {
-      leaseRefreshMs: numberOr(values?.worker?.leaseRefreshMs, record.worker.leaseRefreshMs),
-      retryBudget: numberOr(values?.worker?.retryBudget, record.worker.retryBudget),
+      leaseRefreshMs: numberOr(readPath(values, 'worker.leaseRefreshMs'), record.worker.leaseRefreshMs),
+      retryBudget: numberOr(readPath(values, 'worker.retryBudget'), record.worker.retryBudget),
     },
   };
+}
+
+// Rebuild a nested flow from the form's flat `statusFlow.statuses.*` and
+// `statusFlow.transitions.*` keys. Return null when the caller did not submit
+// a flow at all, so an old record keeps its previous shape.
+function flatFlow(values) {
+  if (!values) return null;
+  const present = STATUS_FLOW_INPUTS.some((input) => readPath(values, input.name) !== undefined);
+  if (!present) return null;
+  const statuses = {};
+  const transitions = {};
+  for (const input of STATUS_INPUTS) {
+    statuses[input.name.split('.').pop()] = readPath(values, input.name);
+  }
+  for (const input of TRANSITION_INPUTS) {
+    transitions[input.name.split('.').pop()] = readPath(values, input.name);
+  }
+  return { statuses, transitions };
+}
+
+function readPath(values, path) {
+  if (!values) return undefined;
+  if (values[path] !== undefined) return values[path];
+  return path.split('.').reduce((acc, key) => acc?.[key], values);
 }
 
 /**

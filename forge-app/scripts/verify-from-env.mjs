@@ -11,7 +11,7 @@ import path from 'node:path';
 import { loadEnvFile } from '../../fleet-worker/src/operator-config.js';
 import { JiraClient } from '../src/jira.js';
 import { basicTransport } from '../src/transports.js';
-import { DEFAULT_FIELDS } from '../src/config.js';
+import { DEFAULT_FIELDS, statusFlowFromEnv } from '../src/config.js';
 import { verify } from './verify-setup.mjs';
 
 function pick(env, dotenv, ...names) {
@@ -46,6 +46,22 @@ async function main() {
   const email = pick(process.env, envFile.values, 'FLEET_JIRA_EMAIL', 'JIRA_EMAIL');
   const token = pick(process.env, envFile.values, 'FLEET_JIRA_TOKEN', 'JIRA_TOKEN', 'JIRA_API_TOKEN');
   const project = values.project || pick(process.env, envFile.values, 'FLEET_PROJECT', 'JIRA_PROJECT') || 'FLT';
+  const flowNames = [
+    'FLEET_STATUS_BACKLOG',
+    'FLEET_STATUS_TRIAGED',
+    'FLEET_STATUS_READY',
+    'FLEET_STATUS_IN_BUILD',
+    'FLEET_STATUS_IN_REVIEW',
+    'FLEET_STATUS_DONE',
+    'FLEET_STATUS_FAILED',
+    'FLEET_TRANSITION_MARK_READY',
+    'FLEET_TRANSITION_CLAIM',
+    'FLEET_TRANSITION_REPORT',
+    'FLEET_TRANSITION_REQUEUE',
+    'FLEET_TRANSITION_REJECT',
+  ];
+  const flowEnv = Object.fromEntries(flowNames.map((name) => [name, pick(process.env, envFile.values, name)]));
+  const statusFlow = statusFlowFromEnv(flowEnv);
 
   const missing = [
     !baseUrl && 'JIRA_URL',
@@ -62,9 +78,10 @@ async function main() {
     transport: basicTransport({ baseUrl, email, token }),
     project,
     fields: DEFAULT_FIELDS,
+    statusFlow,
   });
 
-  const ok = await verify({ client, project });
+  const ok = await verify({ client, project, statusFlow });
   process.exit(ok ? 0 : 1);
 }
 

@@ -11,7 +11,7 @@
 // customfield_XXXXX and nobody should be copying them by hand.
 import fs from 'node:fs';
 import path from 'node:path';
-import { DEFAULT_FIELDS } from './config.js';
+import { DEFAULT_FIELDS, DEFAULT_STATUS_FLOW, normalizeStatusFlow } from './config.js';
 
 // Minimal .env reader. Deliberately not a dependency, and deliberately tolerant:
 // blank lines, # comments, optional `export `, and quoted or unquoted values.
@@ -99,6 +99,25 @@ export function resolveOperatorConfig({ env = process.env, dotenv = {}, cwd = pr
       (bitbucket.username || bitbucket.authMode === 'bearer' || /^(ATCT|ATBB)/i.test(bitbucket.appPassword)),
   );
 
+  const statusFlow = normalizeStatusFlow({
+    statuses: {
+      backlog: get('FLEET_STATUS_BACKLOG') || DEFAULT_STATUS_FLOW.statuses.backlog,
+      triaged: get('FLEET_STATUS_TRIAGED') || DEFAULT_STATUS_FLOW.statuses.triaged,
+      ready: get('FLEET_STATUS_READY') || DEFAULT_STATUS_FLOW.statuses.ready,
+      inBuild: get('FLEET_STATUS_IN_BUILD') || DEFAULT_STATUS_FLOW.statuses.inBuild,
+      inReview: get('FLEET_STATUS_IN_REVIEW') || DEFAULT_STATUS_FLOW.statuses.inReview,
+      done: get('FLEET_STATUS_DONE') || DEFAULT_STATUS_FLOW.statuses.done,
+      failed: get('FLEET_STATUS_FAILED') || DEFAULT_STATUS_FLOW.statuses.failed,
+    },
+    transitions: {
+      markReady: get('FLEET_TRANSITION_MARK_READY') || DEFAULT_STATUS_FLOW.transitions.markReady,
+      claim: get('FLEET_TRANSITION_CLAIM') || DEFAULT_STATUS_FLOW.transitions.claim,
+      report: get('FLEET_TRANSITION_REPORT') || DEFAULT_STATUS_FLOW.transitions.report,
+      requeue: get('FLEET_TRANSITION_REQUEUE') || DEFAULT_STATUS_FLOW.transitions.requeue,
+      reject: get('FLEET_TRANSITION_REJECT') || DEFAULT_STATUS_FLOW.transitions.reject,
+    },
+  });
+
   return {
     baseUrl: baseUrl ? String(baseUrl).replace(/\/+$/, '') : undefined,
     email,
@@ -109,6 +128,7 @@ export function resolveOperatorConfig({ env = process.env, dotenv = {}, cwd = pr
     remote,
     baseBranch,
     adapter,
+    statusFlow,
     gitHost: gitHost || (bitbucketConfigured ? 'bitbucket' : 'local'),
     bitbucketConfigured,
     bitbucket,
@@ -166,6 +186,29 @@ export function toWorkerArgs({ cfg, fieldIds, extra = [] }) {
   };
   for (const [key, name] of Object.entries(flag)) {
     if (fieldIds?.[key]) args.push(name, fieldIds[key]);
+  }
+
+  const statusFlags = {
+    backlog: '--status-backlog',
+    triaged: '--status-triaged',
+    ready: '--status-ready',
+    inBuild: '--status-in-build',
+    inReview: '--status-in-review',
+    done: '--status-done',
+    failed: '--status-failed',
+  };
+  const transitionFlags = {
+    markReady: '--transition-mark-ready',
+    claim: '--transition-claim',
+    report: '--transition-report',
+    requeue: '--transition-requeue',
+    reject: '--transition-reject',
+  };
+  for (const [key, flagName] of Object.entries(statusFlags)) {
+    if (cfg.statusFlow?.statuses?.[key]) args.push(flagName, cfg.statusFlow.statuses[key]);
+  }
+  for (const [key, flagName] of Object.entries(transitionFlags)) {
+    if (cfg.statusFlow?.transitions?.[key]) args.push(flagName, cfg.statusFlow.transitions[key]);
   }
 
   const bb = cfg.bitbucket || {};

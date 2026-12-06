@@ -34,9 +34,20 @@ export const FLOW = {
 };
 
 export class MockJira {
-  constructor({ project = 'FLT', fields = FIELDS, fieldList, isAdmin = true, transitionFields, screenRejects } = {}) {
+  constructor({
+    project = 'FLT',
+    fields = FIELDS,
+    fieldList,
+    isAdmin = true,
+    transitionFields,
+    screenRejects,
+    flow = FLOW,
+    knownStatuses = KNOWN_STATUSES,
+  } = {}) {
     this.project = project;
     this.fields = fields;
+    this.flow = flow;
+    this.knownStatuses = knownStatuses;
     // Fields the transition screen accepts, by display name. Defaults to the two
     // the worker writes during a claim.
     this.transitionFields = transitionFields;
@@ -191,7 +202,7 @@ export class MockJira {
         const wantProject = projectMatch ? projectMatch[1] : this.project;
 
         // A real tenant rejects a status that is not on the project's workflow.
-        const knownStatuses = new Set(KNOWN_STATUSES);
+        const knownStatuses = new Set(this.knownStatuses);
         if (wantStatus && !knownStatuses.has(wantStatus)) {
           return send(400, { errorMessages: [`The value '${wantStatus}' does not exist for the field 'status'.`] });
         }
@@ -235,7 +246,7 @@ export class MockJira {
       if (!issue) return send(404, { errorMessages: [`issue ${key} not found`] });
 
       if (sub === 'transitions' && req.method === 'GET') {
-        const available = FLOW[issue.fields.status.name] || [];
+        const available = this.flow[issue.fields.status.name] || [];
         const expand = url.searchParams.get('expand');
         const withFields = String(expand || '').includes('transitions.fields');
         return send(200, {
@@ -264,7 +275,7 @@ export class MockJira {
       if (sub === 'transitions' && req.method === 'POST') {
         const wanted = body?.transition?.id;
         const fromStatus = issue.fields.status.name;
-        const match = (FLOW[fromStatus] || []).find((t) => t.id === wanted);
+        const match = (this.flow[fromStatus] || []).find((t) => t.id === wanted);
         if (!match) {
           this.transitionLog.push({ key, from: fromStatus, id: wanted, ok: false });
           return send(400, { errorMessages: ['Transition is not valid for the current status'] });

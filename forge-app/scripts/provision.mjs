@@ -14,7 +14,7 @@ import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
 import { JiraClient } from '../src/jira.js';
 import { basicTransport } from '../src/transports.js';
-import { DEFAULT_FIELDS } from '../src/config.js';
+import { DEFAULT_FIELDS, DEFAULT_STATUS_FLOW } from '../src/config.js';
 import { checkAdmin } from './jira-admin.mjs';
 
 const FIELDS = [
@@ -50,15 +50,17 @@ const FIELDS = [
   },
 ];
 
+const s = DEFAULT_STATUS_FLOW.statuses;
+const t = DEFAULT_STATUS_FLOW.transitions;
 const WORKFLOW = [
-  ['Backlog', 'Triage', 'Triaged'],
-  ['Triaged', 'Mark Ready', 'Ready for Build'],
-  ['Ready for Build', 'Claim', 'In Build'],
-  ['In Build', 'Requeue', 'Ready for Build'],
-  ['In Build', 'Reject', 'Failed'],
-  ['In Build', 'Report PR', 'In Review'],
-  ['Failed', 'Requeue', 'Ready for Build'],
-  ['In Review', 'Finish', 'Done'],
+  [s.backlog, 'Triage', s.triaged],
+  [s.triaged, t.markReady, s.ready],
+  [s.ready, t.claim, s.inBuild],
+  [s.inBuild, t.requeue, s.ready],
+  [s.inBuild, t.reject, s.failed],
+  [s.inBuild, t.report, s.inReview],
+  [s.failed, t.requeue, s.ready],
+  [s.inReview, 'Finish', s.done],
 ];
 
 function main() {

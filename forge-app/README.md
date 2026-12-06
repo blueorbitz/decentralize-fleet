@@ -18,7 +18,7 @@ run protocol.
 |---|---|---|
 | `jira:issuePanel` | `fleet-issue-panel` | The "Fleet" panel: worker, lease countdown, branch, PR, run log. Two buttons: **Dispatch to fleet** and **Abort & requeue**. |
 | `jira:projectPage` | `fleet-page` | The project **Fleet** page: online/busy/idle counts from worker heartbeats, the machine roster, and hover detail (machine name, worker id, current ticket, last seen). Auto-refreshes every 10s. |
-| `jira:projectSettingsPage` | `fleet-settings` | The "Fleet settings" page: project key, the five field ids, worker timings, Fleet tokens, and the generated worker `.env` / `.mcp.json`. |
+| `jira:projectSettingsPage` | `fleet-settings` | The "Fleet settings" page: project key, the five field ids, configurable status/transition names, worker timings, Fleet tokens, and the generated worker `.env` / `.mcp.json`. |
 | `scheduledTrigger` | `fleet-lease-reaper` | Every 5 minutes, requeue any `In Build` ticket whose lease is older than 15 minutes, once per configured project. A crashed worker self-heals; no orphan state leaves Jira. |
 | `webtrigger` | `fleet-mcp` | Streamable-HTTP MCP server behind a per-project bearer token. Five tools plus the `fleet://status` resource, tool-for-tool the same as `fleet-mcp` in the worker package. |
 | `webtrigger` | `fleet-heartbeat` | Worker presence beats into Forge KVS behind the same per-project bearer tokens. Opt-in per worker; the Fleet page reads it. |
@@ -41,6 +41,16 @@ store. A changed setting takes effect on the worker's next restart; the page
 shows the record's `updatedAt` so drift is visible. The `.env` includes the
 **heartbeat** endpoint (`webTrigger.getUrl('fleet-heartbeat')`) and, when you
 choose a token, its value — that is what puts the machine on the Fleet page.
+
+### Status flow
+
+The fleet protocol uses semantic roles, not fixed Jira names: `backlog`,
+`triaged`, `ready`, `inBuild`, `inReview`, `done`, `failed`, and the
+`markReady`, `claim`, `report`, `requeue`, `reject` transitions. The
+**Status flow** section on the settings page maps those roles to the names in
+this project's workflow, so "In Build" can be "Development" without a code
+change. Readiness checks, the panel, the reaper and MCP all read the same
+mapping. The defaults remain the original protocol below.
 
 ### Presence
 
@@ -79,6 +89,8 @@ forge variables set FLEET_FIELD_WORKER customfield_10101
 |---|---|
 | `FLEET_PROJECT` | project key, default `FLT` |
 | `FLEET_FIELD_WORKER` / `_LEASE` / `_BRANCH` / `_PR` / `_RETRY` | the `customfield_XXXXX` ids of the five Fleet fields |
+| `FLEET_STATUS_BACKLOG` / `_TRIAGED` / `_READY` / `_IN_BUILD` / `_IN_REVIEW` / `_DONE` / `_FAILED` | Jira status names for the semantic roles; default to the original protocol |
+| `FLEET_TRANSITION_MARK_READY` / `_CLAIM` / `_REPORT` / `_REQUEUE` / `_REJECT` | Jira transition names; default to `Mark Ready`, `Claim`, `Report PR`, `Requeue`, `Reject` |
 | `FLEET_LEASE_STALE_MS` / `FLEET_LEASE_REFRESH_MS` / `FLEET_RETRY_BUDGET` | timings; the first is app-consumed, the other two are emitted to the worker |
 | `FLEET_MCP_TOKEN` | **deprecated** single shared token; accepted until the page is used, then per-project tokens replace it |
 
@@ -142,8 +154,10 @@ existing fields are left alone), then prints:
 
 1. the five field ids — enter them on **Project settings → Fleet settings** (or,
    for CI, the `forge variables set` lines above);
-2. the workflow to author — every transition name must match, because both the
-   worker and the app resolve transitions by name:
+2. the workflow to author. These are the default names; if the project uses
+   different ones, save them in **Fleet settings → Status flow** instead of
+   renaming the workflow to match this table. The worker and app resolve the
+   configured names:
 
    | From | Transition | To |
    |---|---|---|
@@ -224,7 +238,7 @@ src/reaper.js                 stale-lease repair loop
 src/mcp.js                    five MCP tools + fleet://status
 src/mcp-trigger.js            bearer -> project, then the JSON-RPC envelope
 src/panel-model.js            ticket -> what the panel renders
-src/config.js                 the fleet constants (must match fleet-worker)
+src/config.js                 defaults + status-flow normalization (must match fleet-worker)
 src/presence/schema.js        presence keys, beat validation, online window (runtime-free)
 src/presence/store.js         presence store: KVS on Forge, in-memory in tests
 src/presence/service.js       record/list/prune rules and server-side ages
@@ -279,7 +293,12 @@ pruning), `presence-trigger.test.js` (bearer -> project, 401/503/400/405), and
 - **The panel is read-mostly.** Two writes, both of which a human could do in
   Jira by hand. No claim, no run, no merge.
 - **The reaper repairs; it does not schedule.** It only looks at tickets already
-  `In Build`. If no worker is running, the reaper does nothing.
+  in the configured `inBuild` status. If no worker is running, the reaper does
+  nothing.
+- **The status flow is configuration, not code.** Semantic roles keep their
+  meaning (claim, requeue, report, done) while Jira names are per-project
+  settings. The worker gets the same mapping in its generated `.env`, so both
+  processes resolve the same transitions.
 - **The settings page is the single source of truth.** One KVS record per
   project; panel, reaper and MCP read it. A worker never fetches config — it gets
   a generated `.env`. Precedence is record → env → default, so an existing

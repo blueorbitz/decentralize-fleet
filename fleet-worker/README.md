@@ -31,7 +31,7 @@ and the flows in [`docs/grill/dfd-jira-ai-fleet.html`](../docs/grill/dfd-jira-ai
 ```
 bin/fleet-worker.js     worker CLI (run | reap)
 bin/fleet-mcp.js        MCP server over stdio
-src/config.js           flags/env -> config; the hard-coded fleet constants
+src/config.js           flags/env -> config; defaults + configurable status flow
 src/jira.js             Jira REST v3 client (search, claim CAS, lease, report, requeue)
 src/adf.js              Atlassian Document Format <-> text
 src/git.js              workspace git: reset to base, branch, commit, push

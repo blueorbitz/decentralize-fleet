@@ -26,22 +26,35 @@ export function prettyPr(url) {
   }
 }
 
-// Board status -> semantic tone for the status pill. This mapping is the only
-// place the panel knows about status names; everything else renders whatever the
-// backend sends. Every tone needs a `.fleet-pill--<tone>` rule in panel.css,
-// which test/panel-styles.test.js enforces.
-const TONE = {
-  Backlog: 'neutral',
-  Triaged: 'information',
-  'Ready for Build': 'information',
-  'In Build': 'warning',
-  'In Review': 'discovery',
-  Done: 'success',
-  Failed: 'danger',
+// Status role -> semantic tone for the status pill. The names themselves are
+// configurable, but the meaning of a role is not: an active claim is a warning,
+// a failure is danger, and so on. Every tone needs a `.fleet-pill--<tone>` rule
+// in panel.css, which test/panel-styles.test.js enforces.
+const ROLE_TONE = {
+  backlog: 'neutral',
+  triaged: 'information',
+  ready: 'information',
+  inBuild: 'warning',
+  inReview: 'discovery',
+  done: 'success',
+  failed: 'danger',
 };
 
-export function statusTone(status) {
-  return TONE[status] || 'neutral';
+const DEFAULT_STATUSES = {
+  backlog: 'Backlog',
+  triaged: 'Triaged',
+  ready: 'Ready for Build',
+  inBuild: 'In Build',
+  inReview: 'In Review',
+  done: 'Done',
+  failed: 'Failed',
+};
+
+export function statusTone(status, statuses = DEFAULT_STATUSES) {
+  for (const [role, name] of Object.entries(statuses || DEFAULT_STATUSES)) {
+    if (name === status) return ROLE_TONE[role] || 'neutral';
+  }
+  return 'neutral';
 }
 
 export function shortStamp(iso) {
@@ -60,9 +73,9 @@ export function oneLine(text) {
 
 // The backend decides which actions exist; the panel must not second-guess it,
 // but it does need a single sentence when there is nothing to do.
-export function actionHint(actions) {
+export function actionHint(actions, readyStatus = 'Ready for Build') {
   if (actions.canDispatch && actions.canRequeue) return null;
   if (actions.canDispatch) return null;
   if (actions.canRequeue) return null;
-  return 'No fleet action available at this status. Workers claim only from “Ready for Build”.';
+  return `No fleet action available at this status. Workers claim only from “${readyStatus}”.`;
 }

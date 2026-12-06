@@ -9,7 +9,7 @@
 // returns one response (or null for notifications). bin/fleet-mcp.js wires it to
 // stdio; a Forge webtrigger can wire the same handle() to HTTP.
 import { isLeaseStale } from './jira.js';
-import { STATUS } from './config.js';
+import { jqlText, statusFlowFor } from './config.js';
 
 export const PROTOCOL_VERSION = '2024-11-05';
 
@@ -73,7 +73,14 @@ export const TOOLS = [
 ];
 
 export function createMcpServer({ jira, cfg, logger = console } = {}) {
-  const staleMs = cfg.timings?.leaseStaleMs ?? 15 * 60_000;
+  const staleMs = cfg?.timings?.leaseStaleMs ?? 15 * 60_000;
+  // A caller may supply the effective config, or just a client that is already
+  // bound to one. Prefer the explicit config, then the client's flow.
+  const statusFlow = statusFlowFor({
+    statusFlow: cfg?.statusFlow || jira?.statusFlow,
+    jira: cfg?.jira,
+  });
+  const statuses = statusFlow.statuses;
 
   async function callTool(name, args = {}) {
     switch (name) {
@@ -94,8 +101,8 @@ export function createMcpServer({ jira, cfg, logger = console } = {}) {
 
   async function fleetStatus() {
     const inBuild = await jira.findInBuild();
-    const queued = await jira.search(jql('Ready for Build'), { fields: [] });
-    const failed = await jira.search(jql(STATUS.FAILED), { fields: [] });
+    const queued = await jira.search(jql(statuses.ready), { fields: [] });
+    const failed = await jira.search(jql(statuses.failed), { fields: [] });
     const now = Date.now();
     const stale = inBuild.filter((t) => isLeaseStale(t.lease, { now, staleMs }));
     return {
@@ -116,21 +123,21 @@ export function createMcpServer({ jira, cfg, logger = console } = {}) {
   }
 
   async function listClaimable(project) {
-    const tickets = await jira.search(jql(STATUS.READY, project), { fields: [] });
+    const tickets = await jira.search(jql(statuses.ready, project), { fields: [] });
     return tickets.map((t) => ({ key: t.key, summary: t.summary, priority: t.priority, status: t.status }));
   }
 
   async function claimTicket(key, worker) {
     if (!key) throw new Error('key is required');
     const workerId = worker || cfg.worker?.id || 'mcp-client';
-    await jira.claim(key, { workerId });
-    return { key, status: STATUS.IN_BUILD, worker: workerId };
+    const claimed = await jira.claim(key, { workerId });
+    return { key, status: claimed?.to || statuses.inBuild, worker: workerId };
   }
 
   async function reportRunResult({ key, branch, pr_url: prUrl }) {
     if (!key || !branch) throw new Error('key and branch are required');
-    await jira.report(key, { branch, prUrl });
-    return { key, status: STATUS.IN_REVIEW, branch, pr: prUrl ?? null };
+    const reported = await jira.report(key, { branch, prUrl });
+    return { key, status: reported?.to || statuses.inReview, branch, pr: prUrl ?? null };
   }
 
   async function resetClaim({ key, reason, force } = {}) {
@@ -139,12 +146,12 @@ export function createMcpServer({ jira, cfg, logger = console } = {}) {
     if (!force && !isLeaseStale(issue.lease, { staleMs })) {
       return { key, status: issue.status, refused: 'run still live — pass force to requeue anyway' };
     }
-    await jira.requeue(key, { reason: reason || 'reset via MCP' });
-    return { key, status: STATUS.READY, cleared: [cfg.jira.fields.worker, cfg.jira.fields.lease] };
+    const requeued = await jira.requeue(key, { reason: reason || 'reset via MCP' });
+    return { key, status: requeued?.to || statuses.ready, cleared: [cfg.jira.fields.worker, cfg.jira.fields.lease] };
   }
 
   function jql(status, project) {
-    return `project = ${project || cfg.jira.project} AND status = "${status}" ORDER BY priority DESC, created ASC`;
+    return `project = ${project || cfg.jira.project} AND status = "${jqlText(status)}" ORDER BY priority DESC, created ASC`;
   }
 
   async function handle(msg) {

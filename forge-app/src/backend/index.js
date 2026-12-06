@@ -76,6 +76,7 @@ export async function reaperHandler() {
     const summary = await reap({
       jira,
       fields: cfg.jira.fields,
+      statusFlow: cfg.statusFlow || cfg.jira.statusFlow,
       staleMs: cfg.timings.leaseStaleMs,
       logger: console,
     });

@@ -39,6 +39,11 @@ export async function makeJiraClient({ store, transport, env = process.env, proj
     ? toEffectiveConfig(record, { defaultWorker: env.FLEET_MCP_WORKER || 'mcp-client' })
     : envConfig(env);
 
-  const jira = new JiraClient({ transport, project: cfg.jira.project, fields: cfg.jira.fields });
+  const jira = new JiraClient({
+    transport,
+    project: cfg.jira.project,
+    fields: cfg.jira.fields,
+    statusFlow: cfg.statusFlow || cfg.jira.statusFlow,
+  });
   return { cfg, jira, record, service };
 }

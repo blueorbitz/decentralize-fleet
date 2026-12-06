@@ -9,7 +9,7 @@
 // token values and generated config included, but `save`, `tokens.generate`,
 // `tokens.add` and `tokens.revoke` are refused with 403.
 import { SettingsError } from './service.js';
-import { STATUS, TRANSITION, READY_LABEL } from '../config.js';
+import { STATUS, TRANSITION, READY_LABEL, normalizeStatusFlow } from '../config.js';
 
 export function createSettingsResolver({
   service,
@@ -45,6 +45,7 @@ export function createSettingsResolver({
         provenance,
         canEdit,
         heartbeatUrl: url,
+        protocol: protocolFor(record.statusFlow),
         // Read-only content is still content: a non-admin gets the same page,
         // including the copyable worker .env, but every write below is refused.
         workerEnv: service.workerEnv(record, { heartbeatUrl: url }),
@@ -148,10 +149,20 @@ export function projectFromContext(context) {
   return { id: String(id), key: key ? String(key) : null };
 }
 
-// The read-only block: the names the worker and the app resolve by. Never
-// editable, because editing one here would break the contract silently.
+// The default protocol block. Status and transition names are now editable in
+// the Status flow section; this remains for callers that just need the default
+// names and for backwards compatibility.
 export const DEFAULT_PROTOCOL = {
   statuses: Object.values(STATUS),
   transitions: Object.values(TRANSITION),
   readyLabel: READY_LABEL,
 };
+
+export function protocolFor(statusFlow) {
+  const flow = normalizeStatusFlow(statusFlow);
+  return {
+    statuses: Object.values(flow.statuses),
+    transitions: Object.values(flow.transitions),
+    readyLabel: READY_LABEL,
+  };
+}

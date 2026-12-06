@@ -9,15 +9,24 @@
 // fields.
 //
 // Runtime-free: `jira` is a src/jira.js client, so this runs against the mock.
-import { DEFAULT_FIELDS, STATUS, TRANSITION, jqlFor } from './config.js';
+import { DEFAULT_FIELDS, jqlFor, normalizeStatusFlow } from './config.js';
 
-export const REQUIRED_TRANSITIONS = [
-  [STATUS.TRIAGED, TRANSITION.MARK_READY, STATUS.READY],
-  [STATUS.READY, TRANSITION.CLAIM, STATUS.IN_BUILD],
-  [STATUS.IN_BUILD, TRANSITION.REQUEUE, STATUS.READY],
-  [STATUS.IN_BUILD, TRANSITION.REJECT, STATUS.FAILED],
-  [STATUS.IN_BUILD, TRANSITION.REPORT, STATUS.IN_REVIEW],
-];
+export const REQUIRED_TRANSITIONS = requiredTransitionsFor();
+
+// The protocol edges a configured workflow must provide. The graph is the same
+// for every installation; only the names change.
+export function requiredTransitionsFor(statusFlow) {
+  const flow = normalizeStatusFlow(statusFlow);
+  const s = flow.statuses;
+  const t = flow.transitions;
+  return [
+    [s.triaged, t.markReady, s.ready],
+    [s.ready, t.claim, s.inBuild],
+    [s.inBuild, t.requeue, s.ready],
+    [s.inBuild, t.reject, s.failed],
+    [s.inBuild, t.report, s.inReview],
+  ];
+}
 
 /**
  * Run every check and return both the structured result the UI renders and the
@@ -44,6 +53,10 @@ async function runChecks({ jira, record } = {}) {
 
   const project = record?.projectKey || 'FLT';
   const wantedFields = fieldEntries(record);
+  const statusFlow = normalizeStatusFlow(record?.statusFlow || record?.flow);
+  const statuses = statusFlow.statuses;
+  const transitions = statusFlow.transitions;
+  const requiredTransitions = requiredTransitionsFor(statusFlow);
 
   const checks = [];
   // A check collects its own lines so the structured result and the log agree.
@@ -113,7 +126,7 @@ async function runChecks({ jira, record } = {}) {
   // --- workflow statuses ---------------------------------------------------
   add('\nWorkflow');
   const statusCheck = check('statuses');
-  for (const status of Object.values(STATUS)) {
+  for (const status of Object.values(statuses)) {
     try {
       await jira.search(`project = ${project} AND status = "${status}"`, { maxResults: 1, fields: [] });
       statusCheck.pass(`status "${status}" exists`);
@@ -125,14 +138,14 @@ async function runChecks({ jira, record } = {}) {
   // --- transitions ---------------------------------------------------------
   const transitionCheck = check('transitions');
   add('\nTransitions');
-  let sample = (await jira.search(jqlFor(STATUS.READY, project), { maxResults: 1, fields: [] }))[0];
-  let inspectedFrom = STATUS.READY;
+  let sample = (await jira.search(jqlFor(statuses.ready, project), { maxResults: 1, fields: [] }))[0];
+  let inspectedFrom = statuses.ready;
   if (!sample) {
-    sample = (await jira.search(jqlFor(STATUS.IN_BUILD, project), { maxResults: 1, fields: [] }))[0];
-    inspectedFrom = STATUS.IN_BUILD;
+    sample = (await jira.search(jqlFor(statuses.inBuild, project), { maxResults: 1, fields: [] }))[0];
+    inspectedFrom = statuses.inBuild;
   }
   if (!sample) {
-    transitionCheck.skip('no Ready for Build or In Build ticket exists, so transitions cannot be read');
+    transitionCheck.skip(`no ${statuses.ready} or ${statuses.inBuild} ticket exists, so transitions cannot be read`);
     add('        create one ticket and rerun to check the transition names');
     add(`\n${summary(checks)}`);
     return finish(checks, lines);
@@ -140,7 +153,7 @@ async function runChecks({ jira, record } = {}) {
 
   const available = (await jira.getTransitions(sample.key)).map((t) => t.name);
   transitionCheck.pass(`${sample.key} (${inspectedFrom}) exposes: ${available.join(', ') || 'none'}`);
-  for (const [from, name, to] of REQUIRED_TRANSITIONS) {
+  for (const [from, name, to] of requiredTransitions) {
     if (from !== inspectedFrom) {
       transitionCheck.skip(`${from} -> ${name} -> ${to}  (needs a ticket in ${from})`);
       continue;
@@ -157,12 +170,13 @@ async function runChecks({ jira, record } = {}) {
   // that looks exactly like a lost race, so check the screen explicitly.
   add('\nTransition screens');
   const screenCheck = check('claim-screen');
-  if (!available.some((a) => a.toLowerCase() === TRANSITION.CLAIM.toLowerCase())) {
-    screenCheck.skip(`"${TRANSITION.CLAIM}" is not available, so its screen cannot be checked`);
+  if (!available.some((a) => a.toLowerCase() === transitions.claim.toLowerCase())) {
+    screenCheck.skip(`"${transitions.claim}" is not available, so its screen cannot be checked`);
   } else {
     await checkClaimScreen({
       jira,
       key: sample.key,
+      claimTransition: transitions.claim,
       needed: [resolvedNames.worker, resolvedNames.lease].filter(Boolean),
       pass: screenCheck.pass,
       fail: screenCheck.fail,
@@ -175,20 +189,20 @@ async function runChecks({ jira, record } = {}) {
   return finish(checks, lines);
 }
 
-async function checkClaimScreen({ jira, key, needed, pass, fail, note, raw }) {
+async function checkClaimScreen({ jira, key, claimTransition, needed, pass, fail, note, raw }) {
   const transitions = await jira.request(
     'GET',
     (tag) => tag`/rest/api/3/issue/${key}/transitions?expand=transitions.fields`,
   );
   const claim = (transitions?.transitions || []).find(
-    (t) => t.name.toLowerCase() === TRANSITION.CLAIM.toLowerCase(),
+    (t) => t.name.toLowerCase() === claimTransition.toLowerCase(),
   );
   if (!claim) {
-    fail(`"${TRANSITION.CLAIM}" disappeared between requests`);
+    fail(`"${claimTransition}" disappeared between requests`);
     return;
   }
   if (!claim.hasScreen) {
-    note(`"${TRANSITION.CLAIM}" has no screen, so it accepts no field values`);
+    note(`"${claimTransition}" has no screen, so it accepts no field values`);
     raw('        the worker writes Fleet Worker + Fleet Lease during the claim,');
     raw('        so those two must be on the transition screen');
   }
@@ -201,7 +215,7 @@ async function checkClaimScreen({ jira, key, needed, pass, fail, note, raw }) {
 
   const missing = [];
   for (const name of needed) {
-    if (byName.has(String(name).toLowerCase())) pass(`"${TRANSITION.CLAIM}" accepts ${name}`);
+    if (byName.has(String(name).toLowerCase())) pass(`"${claimTransition}" accepts ${name}`);
     else missing.push(name);
   }
   if (missing.length) {

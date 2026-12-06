@@ -36,6 +36,12 @@ Core options:
 Fleet field ids (default to the human names; set to customfield_* on real Jira):
   --field-worker --field-lease --field-branch --field-pr --field-retry
 
+Status flow (env FLEET_STATUS_* / FLEET_TRANSITION_*; defaults match the app):
+  --status-backlog --status-triaged --status-ready --status-in-build
+  --status-in-review --status-done --status-failed
+  --transition-mark-ready --transition-claim --transition-report
+  --transition-requeue --transition-reject
+
 Bitbucket PR host:
   --git-host <kind>   bitbucket | local (env FLEET_GIT_HOST, default bitbucket)
   --bb-workspace --bb-repo --bb-username --bb-app-password
@@ -83,6 +89,7 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
         token: cfg.jira.token,
         project: cfg.jira.project,
         fields: cfg.jira.fields,
+        statusFlow: cfg.statusFlow,
       });
       const result = await reap({ cfg, jira, logger });
       return result.requeued > 0 ? 0 : 0;
