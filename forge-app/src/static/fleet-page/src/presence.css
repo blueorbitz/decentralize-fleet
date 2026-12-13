@@ -24,7 +24,8 @@
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: var(--ds-space-200);
+  flex-wrap: wrap;
+  gap: var(--ds-space-100) var(--ds-space-200);
   padding-bottom: var(--ds-space-200);
   border-bottom: var(--ds-border-width) solid var(--ds-border);
 }
@@ -44,8 +45,8 @@
 .fp-header-actions {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: var(--ds-space-100);
-  flex-shrink: 0;
 }
 
 .fp-live {
@@ -81,15 +82,16 @@
 
 .fp-tiles {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
   gap: var(--ds-space-150);
   padding-block: var(--ds-space-250);
 }
 
 .fp-tile {
   position: relative;
-  padding: var(--ds-space-200);
+  padding: var(--ds-space-150) var(--ds-space-200);
   border: var(--ds-border-width) solid var(--ds-border);
+  border-inline-start: 3px solid var(--ds-border);
   border-radius: var(--ds-radius-medium);
   background-color: var(--ds-surface-raised);
   cursor: default;
@@ -100,28 +102,35 @@
   box-shadow: 0 0 0 2px var(--ds-border-focused);
 }
 
+/* Tone rides on an inline-start accent and the number's color, not a flooded
+   fill, so the label stays legible on the card surface in light and dark. */
 .fp-tile--success {
-  border-color: var(--ds-border-success);
-  background-color: var(--ds-background-success-subtle);
+  border-inline-start-color: var(--ds-border-success);
 }
 
 .fp-tile--information {
-  border-color: var(--ds-border-information);
-  background-color: var(--ds-background-information-subtle);
+  border-inline-start-color: var(--ds-border-information);
 }
 
 .fp-tile-value {
   font: var(--ds-font-heading-xlarge);
   font-weight: var(--ds-font-weight-semibold);
-  line-height: 1.1;
+  line-height: 1;
+  color: var(--ds-text);
+}
+
+.fp-tile--success .fp-tile-value {
+  color: var(--ds-text-success);
+}
+
+.fp-tile--information .fp-tile-value {
+  color: var(--ds-text-information);
 }
 
 .fp-tile-label {
-  margin-top: var(--ds-space-025);
+  margin-top: var(--ds-space-050);
   font: var(--ds-font-body-small);
-  font-weight: var(--ds-font-weight-bold);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  font-weight: var(--ds-font-weight-medium);
   color: var(--ds-text-subtle);
 }
 
@@ -161,25 +170,42 @@
   display: flex;
   align-items: center;
   gap: var(--ds-space-100);
-  padding: var(--ds-space-100) var(--ds-space-150);
-  border: var(--ds-border-width) solid var(--ds-border);
-  border-radius: var(--ds-radius-small);
-  background-color: var(--ds-surface);
+  padding: var(--ds-space-100) var(--ds-space-050);
+  border-bottom: var(--ds-border-width) solid var(--ds-border);
   outline: none;
+}
+
+.fp-chip:last-child {
+  border-bottom: none;
+}
+
+.fp-chip:hover {
+  background-color: var(--ds-background-neutral);
 }
 
 .fp-chip:focus-visible {
   box-shadow: 0 0 0 2px var(--ds-border-focused);
+  border-radius: var(--ds-radius-small);
 }
 
 .fp-chip--compact {
   padding: 0;
   border: none;
+}
+
+.fp-chip--compact:hover {
   background: transparent;
 }
 
-.fp-chip--offline {
-  opacity: 0.72;
+/* Mute an offline machine with the neutral surface and a dimmed avatar rather
+   than opacity, which would carry the id and state text below 4.5:1. */
+.fp-chip--offline .fp-avatar {
+  background-color: var(--ds-background-neutral-bold);
+  opacity: 0.55;
+}
+
+.fp-chip--offline .fp-chip-machine {
+  color: var(--ds-text-subtle);
 }
 
 .fp-chip-body {
@@ -213,19 +239,21 @@
   color: var(--ds-text-subtle);
 }
 
+/* The base semantic background is the pale tint; .subtle is the strong fill
+   that only survives dark mode with inverse text. */
 .fp-state--running {
-  background-color: var(--ds-background-information-subtle);
+  background-color: var(--ds-background-information);
   color: var(--ds-text-information);
 }
 
 .fp-state--idle {
-  background-color: var(--ds-background-success-subtle);
+  background-color: var(--ds-background-success);
   color: var(--ds-text-success);
 }
 
 .fp-state--offline {
   background-color: var(--ds-background-neutral);
-  color: var(--ds-text-subtlest);
+  color: var(--ds-text-subtle);
 }
 
 /* ---- rosters ---------------------------------------------------------- */
@@ -235,9 +263,9 @@
   border-top: var(--ds-border-width) solid var(--ds-border);
 }
 
-.fp-section--muted {
-  opacity: 0.85;
-}
+/* Muting by opacity drags text under 4.5:1. "Recently seen" is already
+   distinguished by its own heading note and the offline chips, so the section
+   stays at full contrast. */
 
 .fp-section-head {
   display: flex;
@@ -264,9 +292,9 @@
 }
 
 .fp-rows {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
-  gap: var(--ds-space-100);
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-050);
 }
 
 .fp-empty {
@@ -274,7 +302,7 @@
   padding: var(--ds-space-150);
   border: var(--ds-border-width) solid var(--ds-border-information);
   border-radius: var(--ds-radius-small);
-  background-color: var(--ds-background-information-subtle);
+  background-color: var(--ds-background-information);
   font: var(--ds-font-body);
 }
 
@@ -335,4 +363,20 @@
 .fp-tile:has(.fp-chip:hover) > .fp-hovercard--tile,
 .fp-tile:has(.fp-chip:focus) > .fp-hovercard--tile {
   display: none;
+}
+
+@media (max-width: 480px) {
+  .fp-root {
+    padding: var(--ds-space-200) var(--ds-space-150) var(--ds-space-400);
+  }
+
+  .fp-header-actions {
+    width: 100%;
+  }
+
+  /* A 220px card anchored at left:0 overflows a 320px viewport; clamp it. */
+  .fp-hovercard {
+    min-width: 0;
+    max-width: min(340px, calc(100vw - var(--ds-space-300)));
+  }
 }

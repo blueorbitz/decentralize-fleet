@@ -471,17 +471,25 @@ function TokensSection({ state, revealed, setRevealed, onChanged, onMcpConfig, o
 
       {readOnly ? null : (
         <Inline space="space.100" shouldWrap>
-          <Textfield
-            placeholder="Token name (e.g. alice-laptop)"
-            value={pasted.name}
-            onChange={(e) => setPasted((prev) => ({ ...prev, name: e.target.value }))}
-          />
-          <Textfield
-            placeholder="Paste an existing token"
-            isMonospaced
-            value={pasted.value}
-            onChange={(e) => setPasted((prev) => ({ ...prev, value: e.target.value }))}
-          />
+          <Box>
+            <Label labelFor="fleet-paste-name">Token name</Label>
+            <Textfield
+              id="fleet-paste-name"
+              placeholder="e.g. alice-laptop"
+              value={pasted.name}
+              onChange={(e) => setPasted((prev) => ({ ...prev, name: e.target.value }))}
+            />
+          </Box>
+          <Box>
+            <Label labelFor="fleet-paste-value">Existing token</Label>
+            <Textfield
+              id="fleet-paste-value"
+              placeholder="Paste a token to migrate it here"
+              isMonospaced
+              value={pasted.value}
+              onChange={(e) => setPasted((prev) => ({ ...prev, value: e.target.value }))}
+            />
+          </Box>
         </Inline>
       )}
     </Stack>
@@ -492,15 +500,16 @@ function TokensSection({ state, revealed, setRevealed, onChanged, onMcpConfig, o
 // the project-settings UI Kit renderer rejects ("encountered unknown component").
 // Each row is name, created, masked value, then its actions.
 function TokenList({ tokens, revealed, readOnly, setError, setRevealed, onChanged, onMcpConfig, onEnvBlock }) {
+  const [confirming, setConfirming] = useState(null);
   return (
     <Stack space="space.150">
       {tokens.map((token) => (
         <Box key={token.id} padding="space.150">
           <Stack space="space.075">
             <Inline space="space.200" shouldWrap>
-              <Text weight="medium">{token.name || '(unnamed)'}</Text>
+              <Text weight="medium">{token.name || 'Untitled token'}</Text>
               <Text size="small" color="color.text.subtlest">
-                {token.createdAt ? formatTimestamp(token.createdAt) : '—'}
+                {token.createdAt ? formatTimestamp(token.createdAt) : 'Never used'}
               </Text>
               <Text size="small">{revealed[token.id] || '••••••••'}</Text>
             </Inline>
@@ -519,20 +528,31 @@ function TokenList({ tokens, revealed, readOnly, setError, setRevealed, onChange
               >
                 Reveal
               </Button>
-              <Button
-                appearance="subtle"
-                isDisabled={readOnly}
-                onClick={async () => {
-                  try {
-                    await invoke('fleet.settings.tokens.revoke', { tokenId: token.id });
-                    await onChanged();
-                  } catch (err) {
-                    setError(err?.message || String(err));
-                  }
-                }}
-              >
-                Revoke
-              </Button>
+              {confirming === token.id ? (
+                <>
+                  <Button
+                    appearance="danger"
+                    onClick={async () => {
+                      try {
+                        await invoke('fleet.settings.tokens.revoke', { tokenId: token.id });
+                        setConfirming(null);
+                        await onChanged();
+                      } catch (err) {
+                        setError(err?.message || String(err));
+                      }
+                    }}
+                  >
+                    Confirm revoke
+                  </Button>
+                  <Button appearance="subtle" onClick={() => setConfirming(null)}>
+                    Cancel
+                  </Button>
+                </>
+              ) : (
+                <Button appearance="subtle" isDisabled={readOnly} onClick={() => setConfirming(token.id)}>
+                  Revoke
+                </Button>
+              )}
               <Button
                 appearance="subtle"
                 isDisabled={readOnly}
@@ -545,7 +565,7 @@ function TokenList({ tokens, revealed, readOnly, setError, setRevealed, onChange
                   }
                 }}
               >
-                .mcp.json
+                Copy .mcp.json
               </Button>
               <Button
                 appearance="subtle"
@@ -559,7 +579,7 @@ function TokenList({ tokens, revealed, readOnly, setError, setRevealed, onChange
                   }
                 }}
               >
-                Worker .env
+                Copy worker .env
               </Button>
             </Inline>
           </Stack>

@@ -56,7 +56,7 @@ export default function App() {
 
       {model.actions.canDispatch ? (
         <div className="fleet-banner">
-          Fleet-ready. A worker will claim this on its next poll (~30–60s). Prefer to dispatch it now?
+          Fleet-ready. A worker will claim this on its next poll (about 30 to 60 seconds). Prefer to dispatch it now?
         </div>
       ) : null}
 
@@ -95,10 +95,15 @@ function AcceptanceCriteria({ items, done }) {
   return (
     <section aria-label="Acceptance criteria">
       <div className="fleet-field-label">Acceptance criteria</div>
+      {done ? <p className="fleet-faint">All criteria marked done.</p> : null}
       <ul className="fleet-ac">
         {items.map((item) => (
           <li className="fleet-ac-item" key={item}>
-            <span className={`fleet-ac-box${done ? ' fleet-ac-box--done' : ''}`} aria-hidden="true" />
+            <span
+              className={`fleet-ac-box${done ? ' fleet-ac-box--done' : ''}`}
+              role="img"
+              aria-label={done ? 'Done' : 'Not done'}
+            />
             <span>{item}</span>
           </li>
         ))}

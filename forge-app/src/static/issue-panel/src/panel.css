@@ -15,7 +15,8 @@
 .fleet-header {
   display: flex;
   align-items: center;
-  gap: var(--ds-space-100);
+  flex-wrap: wrap;
+  gap: var(--ds-space-050) var(--ds-space-100);
   padding-bottom: var(--ds-space-100);
 }
 
@@ -27,16 +28,15 @@
 
 .fleet-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
   gap: var(--ds-space-150) var(--ds-space-200);
   padding-block: var(--ds-space-150);
 }
 
 .fleet-field-label {
   font: var(--ds-font-body-small);
-  color: var(--ds-text-subtlest);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
+  font-weight: var(--ds-font-weight-semibold);
+  color: var(--ds-text-subtle);
   margin-bottom: var(--ds-space-025);
 }
 
@@ -70,7 +70,7 @@
 .fleet-banner {
   font: var(--ds-font-body);
   color: var(--ds-text);
-  background-color: var(--ds-background-information-subtle);
+  background-color: var(--ds-background-information);
   border: var(--ds-border-width) solid var(--ds-border-information);
   border-radius: var(--ds-radius-small);
   padding: var(--ds-space-100) var(--ds-space-150);
@@ -165,7 +165,11 @@
 }
 
 .fleet-ac-box {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   flex: 0 0 auto;
+  box-sizing: border-box;
   width: 16px;
   height: 16px;
   margin-block-start: 3px;
@@ -173,9 +177,20 @@
   border-radius: var(--ds-radius-xsmall);
 }
 
+/* A tick, not just a green fill: the done state must read without color. */
 .fleet-ac-box--done {
   background-color: var(--ds-background-success-bold);
   border-color: var(--ds-background-success-bold);
+}
+
+.fleet-ac-box--done::after {
+  content: '';
+  width: 4px;
+  height: 8px;
+  margin-block-start: -2px;
+  border: solid var(--ds-text-inverse);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
 }
 
 .fleet-label {

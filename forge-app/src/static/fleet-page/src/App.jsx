@@ -97,7 +97,7 @@ export default function App() {
         <div className="fp-empty">
           <strong>No workers are connected.</strong> Start a worker with a heartbeat to see the machine here:
           <code>FLEET_HEARTBEAT_URL</code> and a Fleet token from Project settings. A worker that is running but not
-          beating is invisible — that is the difference between this page and the board.
+          beating is invisible. That is the difference between this page and the board.
         </div>
       ) : null}
 
@@ -107,7 +107,6 @@ export default function App() {
         <Roster
           title="Recently seen"
           workers={state.recently}
-          muted
           empty=""
           note="Stopped beating within the last hour."
         />
@@ -116,9 +115,9 @@ export default function App() {
   );
 }
 
-function Roster({ title, workers, empty, muted = false, note = null }) {
+function Roster({ title, workers, empty, note = null }) {
   return (
-    <section className={`fp-section${muted ? ' fp-section--muted' : ''}`} aria-label={title}>
+    <section className="fp-section" aria-label={title}>
       <div className="fp-section-head">
         <h2 className="fp-section-title">
           {title} <span className="fp-count">{workers.length}</span>
