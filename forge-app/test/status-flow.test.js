@@ -355,6 +355,7 @@ test('the Forge reaper finds and requeues only the configured active status', as
       fields: { [FIELDS.lease]: staleLease },
     });
 
+    jira.useStatusFlow(statusFlow);
     const [active] = await jira.findInBuild();
     const stale = findStale([active], { now, staleMs: 15 * 60_000, statusFlow });
     assert.deepEqual(stale.map((t) => t.key), ['FLT-30']);
