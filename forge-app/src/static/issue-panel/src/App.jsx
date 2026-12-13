@@ -49,7 +49,6 @@ export default function App() {
   return (
     <div className="fleet-root">
       <header className="fleet-header">
-        <h2 className="fleet-title">Fleet</h2>
         <StatusLozenge status={model.status} statuses={model.statuses} />
         <span className="fleet-faint fleet-mono">{model.key}</span>
       </header>

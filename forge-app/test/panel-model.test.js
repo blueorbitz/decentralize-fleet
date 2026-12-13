@@ -83,3 +83,11 @@ test('an In Review ticket offers neither action — the human takes over', () =>
   assert.equal(model.actions.canRequeue, false);
   assert.equal(model.pr, 'https://bb.example/pr/42');
 });
+
+test('a lease left on a finished ticket shows no countdown', () => {
+  const lease = new Date(NOW - 2 * 60_000).toISOString();
+  for (const status of ['Failed', 'In Review', 'Done', 'Ready for Build']) {
+    const model = buildPanelModel({ ticket: ticket({ status, worker: 'worker-04', lease }), now: NOW });
+    assert.equal(model.leaseState.state, 'none', status);
+  }
+});

@@ -6,7 +6,7 @@
 
 .fp-root {
   max-width: 1180px;
-  margin: 0 auto;
+  margin: 0;
   padding: var(--ds-space-300) var(--ds-space-300) var(--ds-space-500);
   color: var(--ds-text);
   background-color: var(--ds-surface);

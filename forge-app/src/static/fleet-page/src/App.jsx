@@ -65,7 +65,7 @@ export default function App() {
     <div className="fp-root">
       <header className="fp-header">
         <div>
-          <h1 className="fp-title">Fleet</h1>
+          <h1 className="fp-title">Worker presence</h1>
           <p className="fp-subtitle">
             {state.projectKey ? `${state.projectKey} · ` : ''}
             Live presence from worker heartbeats.

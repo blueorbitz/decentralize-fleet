@@ -31,7 +31,9 @@ export function buildPanelModel({
     labels: ticket.labels || [],
     worker: ticket.worker || null,
     lease: ticket.lease || null,
-    leaseState: leaseState(ticket, { now, staleMs }),
+    // A lease only means something while a worker holds the claim. A finished
+    // or requeued ticket can keep the last value, which must not read as live.
+    leaseState: ticket.status === flow.statuses.inBuild ? leaseState(ticket, { now, staleMs }) : { state: 'none' },
     branch: ticket.branch || null,
     pr: ticket.pr || null,
     retry: ticket.retry ?? 0,

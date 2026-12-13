@@ -151,7 +151,7 @@ const App = () => {
           <Heading size="medium">Worker configuration</Heading>
           <Text>
             Paste this into the worker's .env. A running worker keeps its old values until it restarts; the timestamp
-            above shows when this record last changed. Use a Fleet token's <b>Worker .env</b> action to include the
+            above shows when this record last changed. Use a Fleet token's "Worker .env" action to include the
             optional presence heartbeat token, which is what shows the machine on the Fleet page.
           </Text>
           <CodeBlock

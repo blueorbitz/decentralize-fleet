@@ -33,6 +33,20 @@
   padding-block: var(--ds-space-150);
 }
 
+/* Sections and the one-line notes between them get a steady vertical rhythm,
+   so the log never butts against the line above it. */
+.fleet-root section {
+  margin-block-start: var(--ds-space-150);
+}
+
+.fleet-root p {
+  margin: var(--ds-space-0) var(--ds-space-0) var(--ds-space-150);
+}
+
+.fleet-root section .fleet-field-label {
+  margin-bottom: var(--ds-space-075);
+}
+
 .fleet-field-label {
   font: var(--ds-font-body-small);
   font-weight: var(--ds-font-weight-semibold);
@@ -83,6 +97,9 @@
   background-color: var(--ds-surface-sunken);
   border: var(--ds-border-width) solid var(--ds-border);
   border-radius: var(--ds-radius-small);
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
   margin: var(--ds-space-0);
   max-height: 220px;
   overflow-y: auto;
@@ -92,6 +109,9 @@
 
 .fleet-log-line {
   display: block;
+  /* Wrapped text lines up after the HH:MM:SS stamp (10 monospace columns). */
+  padding-inline-start: 10ch;
+  text-indent: -10ch;
 }
 
 .fleet-log-author {
